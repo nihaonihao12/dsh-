@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.14.6
+// @version      7.15.0
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.14.6 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.15.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1178,26 +1178,63 @@
         }
     }
 
+    // 抖音预加载的直播小窗（168×298 浮层，带 data-e2e=feed-live）
+    function isSmallLiveWindow(el) {
+        if (!el) return false;
+        if (el.id === 'slider-card') return true;
+        if (el.classList && el.classList.contains('isSmallWindow')) return true;
+        return false;
+    }
+
+    // 直播间预览浮层：卡片内出现「点击或按 F 进入直播间」提示条，
+    // 或「直播中」标签，即判定为直播间。
+    // 这两个是 UI 文字特征，比 data-e2e 属性稳定，也不受小窗干扰。
+    function detectLivePrompt(scope) {
+        if (!scope) return false;
+
+        try {
+            // 1) 「点击或按 F 进入直播间」
+            const hints = scope.querySelectorAll('.rP4zUKDk');
+            for (const el of hints) {
+                if (!(el.textContent || '').includes('进入直播间')) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < 80 || r.height < 8) continue;   // 排除隐藏/极小元素
+                return true;
+            }
+
+            // 2) 「直播中」标签
+            const tags = scope.querySelectorAll('.semi-tag-content');
+            for (const el of tags) {
+                if ((el.textContent || '').trim() !== '直播中') continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < 10 || r.height < 8) continue;
+                return true;
+            }
+        } catch (e) { /* ignore */ }
+
+        return false;
+    }
+
     // 当前卡片是不是直播间
     function isLiveCard() {
         try {
             const card = getCurrentCard();
-            if (!card) return false;
 
-            // 只认卡片自身的 data-e2e=feed-live。
-            // 不查子孙元素：播放器里预加载的直播小窗（#slider-card.isSmallWindow）
-            // 带 data-e2e=feed-live，会让普通视频误命中直播规则。
-            if (card.getAttribute('data-e2e') !== 'feed-live') return false;
+            if (card) {
+                // 卡片本身就是直播项（排除预加载小窗）
+                if (card.getAttribute('data-e2e') === 'feed-live' && !isSmallLiveWindow(card)) {
+                    const r = card.getBoundingClientRect();
+                    if (r.width >= 200 && r.height >= 200) return true;
+                }
 
-            // 排除抖音预加载的小窗口直播卡
-            if (card.id === 'slider-card') return false;
-            if (card.classList && card.classList.contains('isSmallWindow')) return false;
+                // 主判据：卡片内出现直播间提示
+                if (detectLivePrompt(card)) return true;
+            }
 
-            // 真直播卡应铺满整个卡片区域
-            const r = card.getBoundingClientRect();
-            if (r.width < 200 || r.height < 200) return false;
+            // 卡片没取到时，退回看整个可见区域
+            if (!card && detectLivePrompt(document.body)) return true;
 
-            return true;
+            return false;
         } catch (e) {
             return false;
         }
@@ -1209,6 +1246,20 @@
             const card = getCurrentCard();
             const liveEl = card && card.querySelector ? card.querySelector('[data-e2e="feed-live"]') : null;
             const r = liveEl ? liveEl.getBoundingClientRect() : null;
+
+            let prompt = false;
+            let tag = false;
+            try {
+                const hintEl = card ? card.querySelector('.rP4zUKDk') : null;
+                prompt = !!hintEl && (hintEl.textContent || '').includes('进入直播间');
+                if (card) {
+                    const tags = card.querySelectorAll('.semi-tag-content');
+                    for (const t of tags) {
+                        if ((t.textContent || '').trim() === '直播中') { tag = true; break; }
+                    }
+                }
+            } catch (e) { /* ignore */ }
+
             return {
                 cardE2e: card ? card.getAttribute('data-e2e') : null,
                 cardVid: card ? card.getAttribute('data-e2e-vid') : null,
@@ -1217,7 +1268,10 @@
                     return { w: Math.round(c.width), h: Math.round(c.height) };
                 })() : null,
                 hasLiveChild: !!liveEl,
+                isSmallWindow: isSmallLiveWindow(card),
                 liveRect: r ? { w: Math.round(r.width), h: Math.round(r.height) } : null,
+                hintVisible: prompt,
+                liveTagVisible: tag,
                 liveCount: document.querySelectorAll('[data-e2e="feed-live"]').length,
                 blockLive: !!state.blockLive,
                 isLive: isLiveCard()
@@ -1421,11 +1475,9 @@
         if (state.blockLive && isLiveCard()) {
             const d = liveDebugInfo();
             let note = '';
-            if (d && d.hasLiveChild && d.liveRect) {
-                note = '（' + d.liveRect.w + '×' + d.liveRect.h + '）';
-            } else if (d && d.cardE2e === 'feed-live') {
-                note = '（卡片本身）';
-            }
+            if (d && d.hintVisible) note = '（进入直播间提示）';
+            else if (d && d.liveTagVisible) note = '（直播中标签）';
+            else if (d && d.cardE2e === 'feed-live') note = '（卡片本身）';
             items.push('直播' + note);
         }
 
