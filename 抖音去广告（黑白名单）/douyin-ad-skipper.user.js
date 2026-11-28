@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.14.2
+// @version      7.14.3
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.14.2 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.14.3 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -3981,16 +3981,33 @@
 
             const apply = () => {
                 const f = listFilters[key];
+                const prevDays = f.days;
+                const prevCount = f.count;
+
                 f.days = dayInput ? Math.max(0, parseInt(dayInput.value, 10) || 0) : 0;
                 f.count = (countInput && countInput.value !== '')
                     ? Math.max(0, parseInt(countInput.value, 10) || 0)
                     : -1;
+
+                // 筛选条件变化时清空已选：
+                // 否则之前全选/勾选的标签会留在集合里，删除时连同筛选外的内容一起删掉
+                if (prevDays !== f.days || prevCount !== f.count) {
+                    batchState[key].selected.clear();
+                }
+
                 syncBatchUI(key);
                 rerenderList(key, true);
             };
 
-            if (dayInput) dayInput.addEventListener('change', apply);
-            if (countInput) countInput.addEventListener('change', apply);
+            // 用 input 而不是 change：输入时立即生效，不依赖失焦
+            if (dayInput) {
+                dayInput.addEventListener('input', apply);
+                dayInput.addEventListener('change', apply);
+            }
+            if (countInput) {
+                countInput.addEventListener('input', apply);
+                countInput.addEventListener('change', apply);
+            }
         });
 
         // 反选（日期与次数筛选共用）
@@ -5141,7 +5158,18 @@
         }
 
         const count = st.selected.size;
-        confirmDialog('批量删除', '确定删除选中的 ' + count + ' 个标签吗？此操作不可撤销。', () => {
+        const f = listFilters[key];
+        const filterActive = f.days > 0 || f.count >= 0;
+        const visible = getVisibleList(key).length;
+
+        let msg = '确定删除选中的 ' + count + ' 个标签吗？此操作不可撤销。';
+        if (filterActive && count > visible) {
+            msg = '已选 ' + count + ' 个，但当前筛选只显示 ' + visible + ' 个——'
+                + '有 ' + (count - visible) + ' 个选中标签不在筛选结果里，也会被一起删除。'
+                + '确定继续吗？';
+        }
+
+        confirmDialog('批量删除', msg, () => {
             if (key === 'tags') {
                 state.keywords = state.keywords.filter(k => !st.selected.has(k));
                 store.set(KEYS.keywords, state.keywords);
