@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.14.3
+// @version      7.14.4
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.14.3 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.14.4 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1178,11 +1178,47 @@
         try {
             const card = getCurrentCard();
             if (!card) return false;
+
+            // 卡片本身就是直播项
             if (card.getAttribute('data-e2e') === 'feed-live') return true;
-            if (card.querySelector && card.querySelector('[data-e2e="feed-live"]')) return true;
-            return false;
+
+            // 卡片内含 feed-live：必须是大尺寸主播放器，排除小预览/隐藏元素
+            const liveEl = card.querySelector && card.querySelector('[data-e2e="feed-live"]');
+            if (!liveEl) return false;
+
+            const r = liveEl.getBoundingClientRect();
+            if (r.width < 200 || r.height < 200) return false;
+
+            const cr = card.getBoundingClientRect();
+            if (cr.width > 0 && r.width < cr.width * 0.5) return false;
+
+            return true;
         } catch (e) {
             return false;
+        }
+    }
+
+    // 诊断用：把直播判定的依据摊开
+    function liveDebugInfo() {
+        try {
+            const card = getCurrentCard();
+            const liveEl = card && card.querySelector ? card.querySelector('[data-e2e="feed-live"]') : null;
+            const r = liveEl ? liveEl.getBoundingClientRect() : null;
+            return {
+                cardE2e: card ? card.getAttribute('data-e2e') : null,
+                cardVid: card ? card.getAttribute('data-e2e-vid') : null,
+                cardRect: card ? (function () {
+                    const c = card.getBoundingClientRect();
+                    return { w: Math.round(c.width), h: Math.round(c.height) };
+                })() : null,
+                hasLiveChild: !!liveEl,
+                liveRect: r ? { w: Math.round(r.width), h: Math.round(r.height) } : null,
+                liveCount: document.querySelectorAll('[data-e2e="feed-live"]').length,
+                blockLive: !!state.blockLive,
+                isLive: isLiveCard()
+            };
+        } catch (e) {
+            return null;
         }
     }
 
@@ -5478,6 +5514,7 @@
                 vid: card ? card.getAttribute('data-e2e-vid') : null,
                 index: getActiveIndex()
             },
+            live: liveDebugInfo(),
             shopAnchor: {
                 found: !!anchor,
                 inActiveCard: !!(card && anchor && card.contains(anchor)),
