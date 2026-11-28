@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.14.5
+// @version      7.14.6
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.14.5 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.14.6 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -721,6 +721,11 @@
 
         const cards = document.querySelectorAll('[data-e2e-vid], [data-e2e="feed-live"]');
         for (const el of cards) {
+            // 跳过抖音预加载的直播小窗（#slider-card.isSmallWindow）：
+            // 它是 168×298 的浮层，会让普通视频被误判成直播或抢占"当前卡片"
+            if (el.id === 'slider-card') continue;
+            if (el.classList && el.classList.contains('isSmallWindow')) continue;
+
             const area = viewportOverlap(el);
             if (area > bestArea) {
                 bestArea = area;
@@ -1179,18 +1184,18 @@
             const card = getCurrentCard();
             if (!card) return false;
 
-            // 卡片本身就是直播项
-            if (card.getAttribute('data-e2e') === 'feed-live') return true;
+            // 只认卡片自身的 data-e2e=feed-live。
+            // 不查子孙元素：播放器里预加载的直播小窗（#slider-card.isSmallWindow）
+            // 带 data-e2e=feed-live，会让普通视频误命中直播规则。
+            if (card.getAttribute('data-e2e') !== 'feed-live') return false;
 
-            // 卡片内含 feed-live：必须是大尺寸主播放器，排除小预览/隐藏元素
-            const liveEl = card.querySelector && card.querySelector('[data-e2e="feed-live"]');
-            if (!liveEl) return false;
+            // 排除抖音预加载的小窗口直播卡
+            if (card.id === 'slider-card') return false;
+            if (card.classList && card.classList.contains('isSmallWindow')) return false;
 
-            const r = liveEl.getBoundingClientRect();
+            // 真直播卡应铺满整个卡片区域
+            const r = card.getBoundingClientRect();
             if (r.width < 200 || r.height < 200) return false;
-
-            const cr = card.getBoundingClientRect();
-            if (cr.width > 0 && r.width < cr.width * 0.5) return false;
 
             return true;
         } catch (e) {
