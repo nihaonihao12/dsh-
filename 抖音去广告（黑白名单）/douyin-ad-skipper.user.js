@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.14.1
+// @version      7.14.2
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.14.1 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.14.2 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -3166,7 +3166,7 @@
                     </div>
                     <div class="ad-batch-bar" data-list="tags" hidden>
                         <div class="ad-filter-row">
-                            <input class="ad-num ad-filter-count" type="number" min="0" placeholder="次数">
+                            <input class="ad-num ad-filter-count" type="number" min="0" placeholder="次数" title="0=从未触发；N=触发过 1~N 次">
                             <span>次以下</span>
                             <input class="ad-num ad-filter-days" type="number" min="0" placeholder="天数">
                             <span>天未触发</span>
@@ -3197,7 +3197,7 @@
                     </div>
                     <div class="ad-batch-bar" data-list="whitelist" hidden>
                         <div class="ad-filter-row">
-                            <input class="ad-num ad-filter-count" type="number" min="0" placeholder="次数">
+                            <input class="ad-num ad-filter-count" type="number" min="0" placeholder="次数" title="0=从未触发；N=触发过 1~N 次">
                             <span>次以下</span>
                             <input class="ad-num ad-filter-days" type="number" min="0" placeholder="天数">
                             <span>天未触发</span>
@@ -3266,7 +3266,7 @@
                     </div>
                     <div class="ad-batch-bar" data-list="adtext" hidden>
                         <div class="ad-filter-row">
-                            <input class="ad-num ad-filter-count" type="number" min="0" placeholder="次数">
+                            <input class="ad-num ad-filter-count" type="number" min="0" placeholder="次数" title="0=从未触发；N=触发过 1~N 次">
                             <span>次以下</span>
                             <input class="ad-num ad-filter-days" type="number" min="0" placeholder="天数">
                             <span>天未触发</span>
@@ -5018,9 +5018,19 @@
             });
         }
 
-        // 「触发次数 N 以下」筛选
+        // 「触发次数 N 以下」筛选：
+        // N = 0 只看从未触发的；N >= 1 只看触发过且次数在 1~N 之间的。
+        // 不能简单用 c <= N，否则从未触发的标签（c=0）会被一起选中，
+        // 统计刚启用时筛选等于全选，极易误删。
         if (f.count >= 0) {
-            list = list.filter(k => getTagHits(k).c <= f.count);
+            if (f.count === 0) {
+                list = list.filter(k => getTagHits(k).c === 0);
+            } else {
+                list = list.filter(k => {
+                    const c = getTagHits(k).c;
+                    return c >= 1 && c <= f.count;
+                });
+            }
         }
 
         return list;
