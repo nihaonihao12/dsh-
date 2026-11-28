@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.14.0
+// @version      7.14.1
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.14.0 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.14.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -2336,7 +2336,25 @@
         .ad-search:focus { border-color: rgba(96,165,250,.45); }
 
         .ad-search-row { display: flex; align-items: center; gap: 6px; }
-        .ad-search-row .ad-search { flex: 1; width: auto; }
+        .ad-search-wrap { position: relative; flex: 1; min-width: 0; }
+        .ad-search-wrap .ad-search { width: 100%; padding-right: 22px; }
+        .ad-search-clear {
+            position: absolute;
+            right: 3px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: 0;
+            color: #6f6f78;
+            font-size: 13px;
+            line-height: 1;
+            cursor: pointer;
+            padding: 2px 5px;
+            border-radius: 4px;
+            display: none;
+        }
+        .ad-search-clear.show { display: block; }
+        .ad-search-clear:hover { color: #fff; background: rgba(255,255,255,.1); }
         .ad-batch-btn {
             flex: none;
             padding: 5px 10px;
@@ -3140,7 +3158,10 @@
                         <button class="ad-add" type="button">添加</button>
                     </div>
                     <div class="ad-search-row">
-                        <input class="ad-search ad-kw-search" type="text" placeholder="搜索已添加的屏蔽词…">
+                        <div class="ad-search-wrap">
+                            <input class="ad-search ad-kw-search" type="text" placeholder="搜索已添加的屏蔽词…">
+                            <button class="ad-search-clear" type="button" title="清空搜索">×</button>
+                        </div>
                         <button class="ad-batch-btn" type="button" data-list="tags">批量</button>
                     </div>
                     <div class="ad-batch-bar" data-list="tags" hidden>
@@ -3168,7 +3189,10 @@
                         <button class="ad-add ad-wl-add" type="button">添加</button>
                     </div>
                     <div class="ad-search-row">
-                        <input class="ad-search ad-wl-search" type="text" placeholder="搜索已添加的豁免词…">
+                        <div class="ad-search-wrap">
+                            <input class="ad-search ad-wl-search" type="text" placeholder="搜索已添加的豁免词…">
+                            <button class="ad-search-clear" type="button" title="清空搜索">×</button>
+                        </div>
                         <button class="ad-batch-btn" type="button" data-list="whitelist">批量</button>
                     </div>
                     <div class="ad-batch-bar" data-list="whitelist" hidden>
@@ -3234,7 +3258,10 @@
                         <button class="ad-add ad-adtext-add" type="button">添加</button>
                     </div>
                     <div class="ad-search-row">
-                        <input class="ad-search ad-adtext-search" type="text" placeholder="搜索已添加的广告文字…">
+                        <div class="ad-search-wrap">
+                            <input class="ad-search ad-adtext-search" type="text" placeholder="搜索已添加的广告文字…">
+                            <button class="ad-search-clear" type="button" title="清空搜索">×</button>
+                        </div>
                         <button class="ad-batch-btn" type="button" data-list="adtext">批量</button>
                     </div>
                     <div class="ad-batch-bar" data-list="adtext" hidden>
@@ -3504,6 +3531,7 @@
         if (kwSearch) {
             kwSearch.addEventListener('input', () => {
                 keywordFilter = kwSearch.value;
+                syncSearchClear(kwSearch);
                 renderTags();
             });
         }
@@ -3512,9 +3540,22 @@
         if (wlSearch) {
             wlSearch.addEventListener('input', () => {
                 whitelistFilter = wlSearch.value;
+                syncSearchClear(wlSearch);
                 renderWhitelist();
             });
         }
+
+        // 搜索框清空按钮
+        panelWrap.querySelectorAll('.ad-search-clear').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const wrap = btn.closest('.ad-search-wrap');
+                const input = wrap && wrap.querySelector('.ad-search');
+                if (!input) return;
+                input.value = '';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.focus();
+            });
+        });
 
         // 设置：大小
         const sizeNum = panelWrap.querySelector('.ad-size-num');
@@ -3885,6 +3926,7 @@
         if (adTextSearch) {
             adTextSearch.addEventListener('input', () => {
                 adTextFilter = adTextSearch.value;
+                syncSearchClear(adTextSearch);
                 renderAdTexts();
             });
         }
@@ -3903,7 +3945,9 @@
 
         panelWrap.querySelectorAll('.ad-batch-all').forEach(btn => {
             btn.addEventListener('click', () => {
-                const key = btn.parentElement.getAttribute('data-list');
+                const bar = btn.closest('.ad-batch-bar');
+                if (!bar) return;
+                const key = bar.getAttribute('data-list');
                 const st = batchState[key];
                 getVisibleList(key).forEach(k => st.selected.add(k));
 
@@ -3923,8 +3967,9 @@
 
         panelWrap.querySelectorAll('.ad-batch-del').forEach(btn => {
             btn.addEventListener('click', () => {
-                const key = btn.parentElement.getAttribute('data-list');
-                deleteSelected(key);
+                const bar = btn.closest('.ad-batch-bar');
+                if (!bar) return;
+                deleteSelected(bar.getAttribute('data-list'));
             });
         });
 
@@ -4931,6 +4976,15 @@
         whitelist: { active: false, selected: new Set() },
         adtext: { active: false, selected: new Set() }
     };
+
+    // 搜索框有内容时显示清空按钮
+    function syncSearchClear(input) {
+        if (!input) return;
+        const wrap = input.closest('.ad-search-wrap');
+        if (!wrap) return;
+        const btn = wrap.querySelector('.ad-search-clear');
+        if (btn) btn.classList.toggle('show', !!input.value);
+    }
 
     // 当前列表在搜索 + 筛选后实际显示的内容
     const listFilters = {
