@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.14.4
+// @version      7.14.5
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.14.4 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.14.5 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1363,6 +1363,10 @@
 
     // 完整扫描当前卡片命中的所有规则（不短路），供「检测」按钮使用
     function inspectRules() {
+        // 检测必须基于最新卡片：清掉 120ms 缓存，
+        // 否则刚滑过直播间立刻点检测可能拿到上一张卡片
+        invalidateCardCache();
+
         const scope = getScanScope();
         const items = [];
         const vid = getCurrentVid();
@@ -1410,7 +1414,14 @@
 
         // 屏蔽直播（广告级优先级）
         if (state.blockLive && isLiveCard()) {
-            items.push('直播');
+            const d = liveDebugInfo();
+            let note = '';
+            if (d && d.hasLiveChild && d.liveRect) {
+                note = '（' + d.liveRect.w + '×' + d.liveRect.h + '）';
+            } else if (d && d.cardE2e === 'feed-live') {
+                note = '（卡片本身）';
+            }
+            items.push('直播' + note);
         }
 
         // 广告（结构判定限定当前卡片）
