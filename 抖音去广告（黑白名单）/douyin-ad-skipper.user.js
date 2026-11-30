@@ -1,7 +1,7 @@
-﻿// ==UserScript==
+// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.21.1
+// @version      7.21.2
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.21.1 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.21.2 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -781,8 +781,28 @@
         const box = ensureToastStack();
         if (!box || !info) return;
 
-        const exempts = Array.isArray(info.exempts) ? info.exempts.slice() : [];
-        const blocks = Array.isArray(info.blocks) ? info.blocks.slice() : [];
+        let exempts = Array.isArray(info.exempts) ? info.exempts.slice() : [];
+        let blocks = Array.isArray(info.blocks) ? info.blocks.slice() : [];
+
+        // 兜底：有些调用只给了 detail（没有结构化原因），
+        // 这里从句子里解析出词，保证单个词也能按类型上色。
+        // 只去掉行尾的括号说明，保留词内自带的括号（如 @某人（纯享））。
+        if (!exempts.length && !blocks.length && info.detail) {
+            const d = String(info.detail);
+            const stripTail = (s) => s.replace(/（[^）]*）\s*$/, '').trim();
+
+            const exAll = d.match(/^豁免：(.*)$/);
+            if (exAll) {
+                const w = stripTail(exAll[1]);
+                if (w) exempts = [w];
+            }
+
+            const blAll = d.match(/^(?:广告文字|标签|元素|元素规则)：(.*)$/);
+            if (blAll) {
+                const w = stripTail(blAll[1]);
+                if (w) blocks = [w];
+            }
+        }
 
         const card = document.createElement('div');
         card.className = 'ad-toast-card';
