@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分过滤
 // @namespace    dsh.local.douyin.scorefilter
-// @version      8.2.2
+// @version      8.3.0
 // @description  评分制过滤：屏蔽词扣分、豁免词加分，元素与预制检测计分，页面总分小于 0 自动跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分过滤脚本 v8.2.2 —— 完整免责声明
+ * 抖音评分过滤脚本 v8.3.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -315,6 +315,8 @@
         passThreshold: 'adskip.v3.passThreshold',
         scanElements: 'adskip.v3.scanElements',
         scanMode: 'adskip.v3.scanMode',
+        blockWordWeights: 'adskip.v3.blockWordWeights',
+        exemptWordWeights: 'adskip.v3.exemptWordWeights',
         adBadgeEnabled: 'adskip.v3.adBadgeEnabled',
         shopAnchorEnabled: 'adskip.v3.shopAnchorEnabled',
         shopTextEnabled: 'adskip.v3.shopTextEnabled',
@@ -446,6 +448,15 @@
         scanMode: (function () {
             const v = store.get(KEYS.scanMode, 'card');
             return (v === 'whitelist' || v === 'append') ? v : 'card';
+        })(),
+        // 单个词的实际权重：{ "老师": -20 }；没有记录时用上面的默认权重
+        blockWordWeights: (function () {
+            const raw = store.get(KEYS.blockWordWeights, {});
+            return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+        })(),
+        exemptWordWeights: (function () {
+            const raw = store.get(KEYS.exemptWordWeights, {});
+            return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
         })(),
         // 内置广告判定的逐项开关
         adBadgeEnabled: store.get(KEYS.adBadgeEnabled, true),
@@ -1776,16 +1787,26 @@
         const scope = getScanScope() || document.body;
         const elScope = resolveCardScope(scope);
 
-        // 1) 屏蔽词：词库里每有一个就扣一次（重复添加即累加）
+        // 1) 屏蔽词：每个词用它自己的权重（重复添加已累加到 wordWeights）
         for (const w of state.keywords) {
             if (!w) continue;
-            if (text.includes(w)) add("block", w, state.blockWordWeight);
+            if (text.includes(w)) {
+                const wgt = (state.blockWordWeights && typeof state.blockWordWeights[w] === 'number')
+                    ? state.blockWordWeights[w]
+                    : state.blockWordWeight;
+                add("block", w, wgt);
+            }
         }
 
-        // 2) 豁免词：词库里每有一个就加一次
+        // 2) 豁免词：同样用各自权重
         for (const w of state.whitelist) {
             if (!w) continue;
-            if (text.includes(w)) add("exempt", w, state.exemptWordWeight);
+            if (text.includes(w)) {
+                const wgt = (state.exemptWordWeights && typeof state.exemptWordWeights[w] === 'number')
+                    ? state.exemptWordWeights[w]
+                    : state.exemptWordWeight;
+                add("exempt", w, wgt);
+            }
         }
 
         // 3) 屏蔽元素
@@ -1902,10 +1923,7 @@
                 else if (nickText && nickText.includes(wl)) where = '（作者名）';
                 if (!fromCard(wl)) where += '（相邻卡片）';
 
-                const note = (state.exemptBloggerAds && wl.charAt(0) === '@')
-                    ? '（博主豁免：广告也放行）'
-                    : '';
-                items.push('豁免标签：' + wl + where + note);
+                items.push('豁免标签：' + wl + where);
             }
         }
 
@@ -3019,6 +3037,19 @@
             color: #fbbf24;
             margin-left: 2px;
         }
+        .ad-tag-wgt {
+            font-style: normal;
+            font-size: 9px;
+            font-weight: 700;
+            line-height: 1;
+            padding: 1px 4px;
+            border-radius: 4px;
+            background: rgba(255,255,255,.1);
+            color: #cbd5e1;
+            margin-left: 2px;
+            cursor: pointer;
+        }
+        .ad-tag-wgt:hover { background: rgba(255,255,255,.22); color: #fff; }
 
         .ad-tags {
             display: flex;
@@ -4097,18 +4128,6 @@
                         <em class="ad-hint">300–5000（默认 1300）</em>
                     </div>
                     <div class="ad-toggle-row">
-                        <span class="ad-toggle-label">豁免不覆盖广告<span>命中豁免词时，明确广告仍然跳过</span></span>
-                        <button class="ad-mini-switch ad-exemptads" type="button" role="switch"><i></i></button>
-                    </div>
-                    <div class="ad-toggle-row">
-                        <span class="ad-toggle-label">豁免博主广告<span>打开后 @ 开头的豁免词会豁免广告（允许看博主广告 / 避免误伤）</span></span>
-                        <button class="ad-mini-switch ad-exemptblog" type="button" role="switch"><i></i></button>
-                    </div>
-                    <div class="ad-toggle-row">
-                        <span class="ad-toggle-label">超级豁免<span>带 ★ 的豁免词连广告也放行；双击豁免标签或重复添加可升级</span></span>
-                        <button class="ad-mini-switch ad-superexempt" type="button" role="switch"><i></i></button>
-                    </div>
-                    <div class="ad-toggle-row">
                         <span class="ad-toggle-label">无操作自动隐藏<span>面板和子窗口闲置一段时间后自动收起</span></span>
                         <button class="ad-mini-switch ad-autohide" type="button" role="switch"><i></i></button>
                     </div>
@@ -4211,10 +4230,17 @@
             const raw = input.value.trim();
             if (!raw) return;
 
-            // 先判重（精确、大小写不敏感），避免把"被上限截断"误判成"已存在"
-            const exists = state.keywords.some(k => k.toLowerCase() === raw.toLowerCase());
-            if (exists) {
-                locateTag('ad-tags', raw);
+            // 已存在：再添加一次 = 权重累加（-10 → -20 → -30）
+            const existed = state.keywords.find(k => k.toLowerCase() === raw.toLowerCase());
+            if (existed) {
+                const cur = (typeof state.blockWordWeights[existed] === 'number')
+                    ? state.blockWordWeights[existed]
+                    : state.blockWordWeight;
+                state.blockWordWeights[existed] = cur + state.blockWordWeight;
+                store.set(KEYS.blockWordWeights, state.blockWordWeights);
+                renderTags();
+                locateTag('ad-tags', existed);
+                toast('权重累加：' + existed + ' → ' + state.blockWordWeights[existed]);
                 return;
             }
 
@@ -4226,12 +4252,14 @@
             // 新词插到最前面，保证添加后立刻能看到
             state.keywords = normalizeKeywords([raw].concat(state.keywords), state.keywordLimit);
             store.set(KEYS.keywords, state.keywords);
+            state.blockWordWeights[raw] = state.blockWordWeight;
+            store.set(KEYS.blockWordWeights, state.blockWordWeights);
             input.value = '';
             renderTags();
             // 只有新增词才滚回顶部；删除等其它重渲染不动滚动位置
             const kwBox = getListBox('tags');
             if (kwBox) kwBox.scrollTop = 0;
-            toast('已添加：' + raw);
+            toast('已添加：' + raw + '（' + state.blockWordWeight + '）');
         };
 
         addBtn.addEventListener('click', submitKeyword);
@@ -4251,18 +4279,17 @@
             const raw = wlInput.value.trim();
             if (!raw) return;
 
+            // 已存在：再添加一次 = 权重累加（+100 → +200）
             const existed = state.whitelist.find(k => k.toLowerCase() === raw.toLowerCase());
-
-            // 重复添加同一个豁免词 = 升级为超级豁免
             if (existed) {
-                if (state.superExemptEnabled && !isSuperWhitelist(existed)) {
-                    setSuperWhitelist(existed, true);
-                    renderWhitelist();
-                    locateTag('ad-wl-tags', existed);
-                    toast('已升级为超级豁免 ★：' + existed);
-                } else {
-                    locateTag('ad-wl-tags', raw);
-                }
+                const cur = (typeof state.exemptWordWeights[existed] === 'number')
+                    ? state.exemptWordWeights[existed]
+                    : state.exemptWordWeight;
+                state.exemptWordWeights[existed] = cur + state.exemptWordWeight;
+                store.set(KEYS.exemptWordWeights, state.exemptWordWeights);
+                renderWhitelist();
+                locateTag('ad-wl-tags', existed);
+                toast('权重累加：' + existed + ' → ' + state.exemptWordWeights[existed]);
                 return;
             }
 
@@ -4273,11 +4300,13 @@
 
             state.whitelist = normalizeKeywords([raw].concat(state.whitelist), state.whitelistLimit);
             store.set(KEYS.whitelist, state.whitelist);
+            state.exemptWordWeights[raw] = state.exemptWordWeight;
+            store.set(KEYS.exemptWordWeights, state.exemptWordWeights);
             wlInput.value = '';
             renderWhitelist();
             const wlBox = getListBox('whitelist');
             if (wlBox) wlBox.scrollTop = 0;
-            toast('已豁免：' + raw);
+            toast('已豁免：' + raw + '（+' + state.exemptWordWeight + '）');
         };
 
         if (wlAdd) wlAdd.addEventListener('click', submitWhitelist);
@@ -4933,32 +4962,6 @@
             });
         }
 
-        // 豁免不覆盖广告
-        const exemptAdsBtn = panelWrap.querySelector('.ad-exemptads');
-        if (exemptAdsBtn) {
-            exemptAdsBtn.addEventListener('click', () => {
-                state.exemptNotOverrideAds = !state.exemptNotOverrideAds;
-                store.set(KEYS.exemptNotOverrideAds, state.exemptNotOverrideAds);
-                syncToggleUI();
-                toast(state.exemptNotOverrideAds
-                    ? '豁免不再放行明确广告'
-                    : '豁免重新优先（命中即放行）');
-            });
-        }
-
-        // 豁免博主广告：@ 开头的豁免词允许豁免广告
-        const exemptBlogBtn = panelWrap.querySelector('.ad-exemptblog');
-        if (exemptBlogBtn) {
-            exemptBlogBtn.addEventListener('click', () => {
-                state.exemptBloggerAds = !state.exemptBloggerAds;
-                store.set(KEYS.exemptBloggerAds, state.exemptBloggerAds);
-                syncToggleUI();
-                toast(state.exemptBloggerAds
-                    ? '豁免博主广告'
-                    : '跳过博主广告（可能误伤）');
-            });
-        }
-
         // 屏蔽直播
         const blockLiveBtn = panelWrap.querySelector('.ad-blocklive');
         if (blockLiveBtn) {
@@ -4968,20 +4971,6 @@
                 syncToggleUI();
                 toast(state.blockLive ? '屏蔽直播已开启' : '屏蔽直播已关闭');
                 check();
-            });
-        }
-
-        // 超级豁免
-        const superExemptBtn = panelWrap.querySelector('.ad-superexempt');
-        if (superExemptBtn) {
-            superExemptBtn.addEventListener('click', () => {
-                state.superExemptEnabled = !state.superExemptEnabled;
-                store.set(KEYS.superExemptEnabled, state.superExemptEnabled);
-                syncToggleUI();
-                renderWhitelist();
-                toast(state.superExemptEnabled
-                    ? '超级豁免已开启（双击豁免标签可升级 ★）'
-                    : '超级豁免已关闭（★ 标记暂时失效）');
             });
         }
 
@@ -5111,11 +5100,8 @@
         const bar = panelWrap && panelWrap.querySelector('.ad-ignorebar');
         const skiptoast = panelWrap && panelWrap.querySelector('.ad-skiptoast');
         const muteSkip = panelWrap && panelWrap.querySelector('.ad-muteskip');
-        const exemptAds = panelWrap && panelWrap.querySelector('.ad-exemptads');
-        const exemptBlog = panelWrap && panelWrap.querySelector('.ad-exemptblog');
         const autoHide = panelWrap && panelWrap.querySelector('.ad-autohide');
         const blockLive = panelWrap && panelWrap.querySelector('.ad-blocklive');
-        const superExempt = panelWrap && panelWrap.querySelector('.ad-superexempt');
         const hlEnable = panelWrap && panelWrap.querySelector('.ad-hl-enable');
         const kwOn = panelWrap && panelWrap.querySelector('.ad-kw-on');
         const wlOn = panelWrap && panelWrap.querySelector('.ad-wl-on');
@@ -5134,11 +5120,8 @@
         if (bar) bar.classList.toggle('on', !!state.ignoreRightBar);
         if (skiptoast) skiptoast.classList.toggle('on', !!state.showSkipToast);
         if (muteSkip) muteSkip.classList.toggle('on', !!state.muteOnSkip);
-        if (exemptAds) exemptAds.classList.toggle('on', !!state.exemptNotOverrideAds);
-        if (exemptBlog) exemptBlog.classList.toggle('on', !!state.exemptBloggerAds);
         if (autoHide) autoHide.classList.toggle('on', !!state.autoHideEnabled);
         if (blockLive) blockLive.classList.toggle('on', !!state.blockLive);
-        if (superExempt) superExempt.classList.toggle('on', !!state.superExemptEnabled);
         if (hlEnable) hlEnable.classList.toggle('on', !!state.highlightEnabled);
         if (kwOn) kwOn.classList.toggle('on', !!state.keywordEnabled);
         if (wlOn) wlOn.classList.toggle('on', !!state.whitelistEnabled);
@@ -5958,14 +5941,6 @@
             const tag = document.createElement('span');
             tag.className = 'ad-tag exempt';
 
-            const isSuper = state.superExemptEnabled && isSuperWhitelist(kw);
-            if (isSuper) {
-                tag.classList.add('super');
-                tag.title = '超级豁免 ★：连广告也放行（双击降级）';
-            } else {
-                tag.title = '双击升级为超级豁免 ★';
-            }
-
             const label = document.createElement('span');
             label.textContent = kw;
             label.title = kw;
@@ -5976,28 +5951,27 @@
             del.addEventListener('click', () => {
                 state.whitelist = state.whitelist.filter(k => k !== kw);
                 store.set(KEYS.whitelist, state.whitelist);
-                if (isSuperWhitelist(kw)) setSuperWhitelist(kw, false);
+                delete state.exemptWordWeights[kw];
+                store.set(KEYS.exemptWordWeights, state.exemptWordWeights);
                 renderWhitelist();
                 toast('已移除豁免：' + kw);
             });
 
-            // 双击升级 / 降级
-            tag.addEventListener('dblclick', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                toggleSuperTag(kw);
-            });
-
             tag.appendChild(label);
 
-            // 超级豁免：金色 *pro 后缀（文字形式，搜索框输入 *pro 或 pro 可直接筛出）
-            if (isSuper) {
-                const pro = document.createElement('em');
-                pro.className = 'ad-tag-pro';
-                pro.textContent = '*pro';
-                pro.title = '超级豁免：连广告也放行';
-                tag.appendChild(pro);
-            }
+            // 权重徽章：点击可手动修改
+            const wgtEl = document.createElement('em');
+            wgtEl.className = 'ad-tag-wgt';
+            const curWgt = (typeof state.exemptWordWeights[kw] === 'number')
+                ? state.exemptWordWeights[kw]
+                : state.exemptWordWeight;
+            wgtEl.textContent = (curWgt > 0 ? '+' : '') + curWgt;
+            wgtEl.title = '点击修改该词权重';
+            wgtEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                editWordWeight(kw, 'exempt');
+            });
+            tag.appendChild(wgtEl);
 
             tag.appendChild(del);
             bindBatchTag(tag, kw, 'whitelist');
@@ -6152,14 +6126,7 @@
             list = q ? state.keywords.filter(k => k.toLowerCase().includes(q)) : state.keywords.slice();
         } else if (key === 'whitelist') {
             const q = whitelistFilter.trim().toLowerCase();
-            list = q
-                ? state.whitelist.filter(k => {
-                    if (k.toLowerCase().includes(q)) return true;
-                    // 输入 *pro / pro 时列出全部超级豁免标签
-                    const qq = q.replace(/^\*+/, '');
-                    return qq === 'pro' && isSuperWhitelist(k);
-                })
-                : state.whitelist.slice();
+            list = q ? state.whitelist.filter(k => k.toLowerCase().includes(q)) : state.whitelist.slice();
         } else {
             const q = adTextFilter.trim().toLowerCase();
             list = q ? state.adTexts.filter(k => k.toLowerCase().includes(q)) : state.adTexts.slice();
@@ -6314,13 +6281,13 @@
             if (key === 'tags') {
                 state.keywords = state.keywords.filter(k => !st.selected.has(k));
                 store.set(KEYS.keywords, state.keywords);
+                st.selected.forEach(k => { delete state.blockWordWeights[k]; });
+                store.set(KEYS.blockWordWeights, state.blockWordWeights);
             } else if (key === 'whitelist') {
                 state.whitelist = state.whitelist.filter(k => !st.selected.has(k));
                 store.set(KEYS.whitelist, state.whitelist);
-                // 同步清理超级豁免标记
-                st.selected.forEach(k => {
-                    if (isSuperWhitelist(k)) setSuperWhitelist(k, false);
-                });
+                st.selected.forEach(k => { delete state.exemptWordWeights[k]; });
+                store.set(KEYS.exemptWordWeights, state.exemptWordWeights);
             } else {
                 state.adTexts = state.adTexts.filter(k => !st.selected.has(k));
                 store.set(KEYS.adTexts, state.adTexts);
@@ -6468,11 +6435,28 @@
             del.addEventListener('click', () => {
                 state.keywords = state.keywords.filter(k => k !== kw);
                 store.set(KEYS.keywords, state.keywords);
+                delete state.blockWordWeights[kw];
+                store.set(KEYS.blockWordWeights, state.blockWordWeights);
                 renderTags();
                 toast('已移除：' + kw);
             });
 
             tag.appendChild(label);
+
+            // 权重徽章：点击可手动修改
+            const wgtEl = document.createElement('em');
+            wgtEl.className = 'ad-tag-wgt';
+            const curWgt = (typeof state.blockWordWeights[kw] === 'number')
+                ? state.blockWordWeights[kw]
+                : state.blockWordWeight;
+            wgtEl.textContent = String(curWgt);
+            wgtEl.title = '点击修改该词权重';
+            wgtEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                editWordWeight(kw, 'block');
+            });
+            tag.appendChild(wgtEl);
+
             tag.appendChild(del);
             bindBatchTag(tag, kw, 'tags');
             return tag;
@@ -6481,6 +6465,31 @@
         updateEntryCounts();
 
         box.scrollTop = keepTop;
+    }
+
+    // 手动修改单个词的权重
+    function editWordWeight(kw, kind) {
+        const isBlock = kind === 'block';
+        const map = isBlock ? state.blockWordWeights : state.exemptWordWeights;
+        const def = isBlock ? state.blockWordWeight : state.exemptWordWeight;
+        const cur = (typeof map[kw] === 'number') ? map[kw] : def;
+
+        const input = prompt('修改「' + kw + '」的权重（当前 ' + cur + '）', String(cur));
+        if (input === null) return;
+
+        const v = parseInt(input, 10);
+        if (!isFinite(v)) {
+            toast('请输入数字');
+            return;
+        }
+
+        map[kw] = isBlock ? Math.min(0, v) : Math.max(0, v);
+        store.set(isBlock ? KEYS.blockWordWeights : KEYS.exemptWordWeights, map);
+
+        if (isBlock) renderTags();
+        else renderWhitelist();
+
+        toast('权重已设为 ' + map[kw]);
     }
 
     function updateStat() {
@@ -6885,7 +6894,7 @@
             exempts.forEach(t => {
                 hits.push({
                     text: t,
-                    kind: (state.superExemptEnabled && isSuperWhitelist(t)) ? 'super' : 'exempt'
+                    kind: 'exempt'
                 });
             });
 
@@ -7163,7 +7172,6 @@
     function init() {
         loadTagHits();
         pruneTagHits();
-        pruneSuperWhitelist();
 
         injectStyle();
         buildFab();
