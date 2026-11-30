@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.19.0
+// @version      7.19.1
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.19.0 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.19.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -5347,11 +5347,11 @@
 
             tag.appendChild(label);
 
-            // 超级豁免：金色 pro 后缀（文字形式，搜索框输入 pro 可直接筛出）
+            // 超级豁免：金色 *pro 后缀（文字形式，搜索框输入 *pro 或 pro 可直接筛出）
             if (isSuper) {
                 const pro = document.createElement('em');
                 pro.className = 'ad-tag-pro';
-                pro.textContent = 'pro';
+                pro.textContent = '*pro';
                 pro.title = '超级豁免：连广告也放行';
                 tag.appendChild(pro);
             }
@@ -5512,8 +5512,9 @@
             list = q
                 ? state.whitelist.filter(k => {
                     if (k.toLowerCase().includes(q)) return true;
-                    // 输入 pro 时列出全部超级豁免标签
-                    return q === 'pro' && isSuperWhitelist(k);
+                    // 输入 *pro / pro 时列出全部超级豁免标签
+                    const qq = q.replace(/^\*+/, '');
+                    return qq === 'pro' && isSuperWhitelist(k);
                 })
                 : state.whitelist.slice();
         } else {
