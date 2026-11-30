@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.19.1
+// @version      7.19.3
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.19.1 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.19.3 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -662,6 +662,13 @@
         }
     }
 
+    // 浮窗里的屏蔽原因是否来自「广告文字」词库
+    function isAdTextWord(text) {
+        const t = String(text || '').trim().toLowerCase();
+        if (!t) return false;
+        return state.adTexts.some(k => String(k).toLowerCase() === t);
+    }
+
     // 格式：豁免1 | 豁免2 // 屏蔽1 | 屏蔽2
     function showSkipToastCard(info) {
         const box = ensureToastStack();
@@ -706,7 +713,18 @@
 
         blocks.forEach((t, i) => {
             if (i) card.appendChild(makeSep());
-            card.appendChild(makeWord(t, 'block'));
+
+            const el = makeWord(t, 'block');
+
+            // 广告文字标签加金色 *AD 后缀，标明它来自广告词库
+            if (isAdTextWord(t)) {
+                const ad = document.createElement('em');
+                ad.className = 'ad-toast-ad';
+                ad.textContent = '*AD';
+                el.appendChild(ad);
+            }
+
+            card.appendChild(el);
         });
 
         // 兜底：没有结构化原因时显示原始描述
@@ -3186,6 +3204,14 @@
         .ad-toast-bl:hover { text-decoration: underline; }
         .ad-toast-sep { color: #55555f; }
         .ad-toast-div { color: #8b8b96; margin: 0 1px; }
+        .ad-toast-ad {
+            font-style: normal;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: .3px;
+            margin-left: 2px;
+            color: #fbbf24;
+        }
         @keyframes adToastIn { from { opacity: 0; transform: translateY(8px); } }
 
         #adskip-toast {
@@ -6173,21 +6199,21 @@
         if (subWrap) subWrap.classList.remove('open');
     }
 
-    // 检测当前页命中的规则：写可读日志 + 弹可点击提示
+    // 检测当前页命中的规则：写可读日志 + 弹与跳过浮窗同款的原因卡片
     function runInspect() {
         const result = inspectRules();
         const vid = result.vid || '';
 
         if (!result.items.length) {
             addReadable('检测', '未命中任何规则', vid, 'inspect');
-            toastAction('检测：当前页未命中任何规则', openReadableLogs);
+            toast('检测：当前页未命中任何规则');
             return;
         }
 
         const summary = result.items.join('、');
         addReadable('检测', '命中 ' + result.items.length + ' 项：' + summary, vid, 'inspect');
 
-        // 从命中项里拆出豁免原因与屏蔽原因，用与跳过浮窗相同的配色展示
+        // 从命中项里拆出豁免原因与屏蔽原因，与跳过浮窗共用同一套渲染
         const exempts = [];
         const blocks = [];
         result.items.forEach(it => {
@@ -6201,7 +6227,6 @@
         });
 
         showSkipToastCard({ exempts, blocks, detail: summary });
-        toastAction('检测：命中 ' + result.items.length + ' 项 · 点击上方浮窗文字可跳转', openReadableLogs);
     }
 
     // 打开面板并跳到可读日志
