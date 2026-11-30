@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.20.0
+// @version      7.20.1
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.20.0 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.20.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1290,13 +1290,27 @@
             let visited = 0;
             const VISIT_LIMIT = 20000;   // 极端页面的最后防线，正常页面远用不到
 
+            // 整页扫描时排除相邻视频卡片：抖音会预加载左右几条，
+            // 它们的标题/昵称混进来会导致当前视频误判。
+            // 只跳过「不含当前卡片的 feed-item」子树，评论区、侧栏照常扫描。
+            let curCard = null;
+            try {
+                curCard = getCurrentCard();
+            } catch (e) { /* ignore */ }
+
             while (stack.length && visited < VISIT_LIMIT) {
                 const el = stack.pop();
                 visited++;
 
                 if (el.nodeType === 1) {
                     // 排除工具箱自身
-                    if (el.closest && el.closest('#adskip-panel-wrap, #adskip-fab, #adskip-toast, .ad-pick-menu')) continue;
+                    if (el.closest && el.closest('#adskip-panel-wrap, #adskip-fab, #adskip-toast, #adskip-toasts, .ad-pick-menu')) continue;
+
+                    // 相邻视频卡片：整棵子树跳过
+                    if (curCard && el.getAttribute) {
+                        const e2e = el.getAttribute('data-e2e');
+                        if ((e2e === 'feed-item' || e2e === 'feed-live') && !el.contains(curCard)) continue;
+                    }
 
                     const r = safeRect(el);
                     if (!r) continue;
