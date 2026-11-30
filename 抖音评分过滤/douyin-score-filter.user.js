@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分过滤
 // @namespace    dsh.local.douyin.scorefilter
-// @version      8.3.0
+// @version      8.3.1
 // @description  评分制过滤：屏蔽词扣分、豁免词加分，元素与预制检测计分，页面总分小于 0 自动跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分过滤脚本 v8.3.0 —— 完整免责声明
+ * 抖音评分过滤脚本 v8.3.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -4008,7 +4008,6 @@
 
                 <div class="ad-page ad-sub" data-page="settings" hidden>
                     <div class="ad-sec-title">评分权重</div>
-                    <div class="ad-tip" style="font-size:10px">页面总分低于「跳过阈值」时才跳过。命中越多次，权重叠加越多。</div>
                     <div class="ad-set-row">
                         <span>屏蔽词</span>
                         <input class="ad-num ad-w-blockword" type="number" step="1" value="${state.blockWordWeight}">
@@ -4039,6 +4038,7 @@
                         <input class="ad-num ad-w-live" type="number" step="1" value="${state.presetLiveWeight}">
                         <em class="ad-hint">默认 -100</em>
                     </div>
+                    <div class="ad-tip" style="font-size:10px">页面总分低于「跳过阈值」时才跳过。命中越多次，权重叠加越多。</div>
                     <div class="ad-set-row">
                         <span>跳过阈值</span>
                         <input class="ad-num ad-w-threshold" type="number" step="1" value="${state.passThreshold}">
@@ -4052,33 +4052,7 @@
                             <option value="append"${state.scanMode === 'append' ? ' selected' : ''}>卡片 + 扫描元素</option>
                         </select>
                     </div>
-
-                    <div class="ad-set-row">
-                        <span>浮窗大小</span>
-                        <input class="ad-num ad-size-num" type="number"
-                               min="${LIMIT.sizeMin}" max="${LIMIT.sizeMax}" step="1" value="${state.size}">
-                        <span>px</span>
-                        <em class="ad-hint">建议 36–64（8–200）</em>
-                    </div>
-                    <div class="ad-set-row">
-                        <span>透明度</span>
-                        <input class="ad-num ad-op-num" type="number"
-                               min="${LIMIT.opacityMin}" max="${LIMIT.opacityMax}" step="1" value="${state.opacity}">
-                        <span>%</span>
-                        <input class="ad-range ad-op-range" type="range"
-                               min="${LIMIT.opacityMin}" max="${LIMIT.opacityMax}" step="1" value="${state.opacity}">
-                    </div>
-                    <div class="ad-tip" style="font-size:10px">透明度建议 20–100（1–100，设为 1 几乎看不见）。所有数值可自由填写，括号内为技术边界。</div>
-                    <button class="ad-reset" type="button">恢复默认（位置 / 大小 / 透明度）</button>
-
-                    <div class="ad-toggle-row">
-                        <span class="ad-toggle-label">方向反转<span>跳反了就打开</span></span>
-                        <button class="ad-mini-switch ad-flip" type="button" role="switch"><i></i></button>
-                    </div>
-                    <div class="ad-toggle-row">
-                        <span class="ad-toggle-label">失败后放弃<span>关掉则一直重试</span></span>
-                        <button class="ad-mini-switch ad-giveup" type="button" role="switch"><i></i></button>
-                    </div>
+                    <div class="ad-sec-title">扫描与范围</div>
                     <div class="ad-toggle-row">
                         <span class="ad-toggle-label">扫描全页面<span>整页扫描会算上相邻预加载卡片</span></span>
                         <button class="ad-mini-switch ad-scanfull" type="button" role="switch"><i></i></button>
@@ -4087,6 +4061,52 @@
                         <span class="ad-toggle-label">右侧互动栏豁免<span>全页扫描时跳过右侧按钮区</span></span>
                         <button class="ad-mini-switch ad-ignorebar" type="button" role="switch"><i></i></button>
                     </div>
+                    <div class="ad-sec-title">跳过行为</div>
+                    <div class="ad-toggle-row">
+                        <span class="ad-toggle-label">方向反转<span>跳反了就打开</span></span>
+                        <button class="ad-mini-switch ad-flip" type="button" role="switch"><i></i></button>
+                    </div>
+                    <div class="ad-toggle-row">
+                        <span class="ad-toggle-label">失败后放弃<span>关掉则一直重试</span></span>
+                        <button class="ad-mini-switch ad-giveup" type="button" role="switch"><i></i></button>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>跳过延迟</span>
+                        <input class="ad-num ad-delay-num" type="number"
+                               min="0" max="600000" step="10" value="${state.detectDelay}">
+                        <span>ms</span>
+                        <em class="ad-hint">建议 100–300（0–60万）</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>冷却时长</span>
+                        <input class="ad-num ad-cool-num" type="number"
+                               min="0" max="600000" step="50" value="${state.cooldown}">
+                        <span>ms</span>
+                        <em class="ad-hint">建议 200–800（0–60万）</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>单步等待</span>
+                        <input class="ad-num ad-step-num" type="number"
+                               min="50" max="600000" step="50" value="${state.stepWait}">
+                        <span>ms</span>
+                        <em class="ad-hint">建议 400–1000（50–60万）</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>扫描间隔</span>
+                        <input class="ad-num ad-poll-num" type="number"
+                               min="50" max="600000" step="50" value="${state.pollMs}">
+                        <span>ms</span>
+                        <em class="ad-hint">建议 250–800（50–60万）</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>每分钟上限</span>
+                        <input class="ad-num ad-maxper-num" type="number"
+                               min="1" max="10000" step="5" value="${state.maxPerMinute}">
+                        <span>次</span>
+                        <em class="ad-hint">建议 20–60（1–1万）</em>
+                    </div>
+                    <div class="ad-tip" style="font-size:10px">检测到广告后等待「跳过延迟」再跳；两次跳过之间至少间隔「冷却时长」；每次动作后最多等「单步等待」；「扫描间隔」是检测循环的频率。单步等待低于 400、扫描间隔低于 250 容易误判。</div>
+                    <div class="ad-sec-title">浮窗与提示</div>
                     <div class="ad-toggle-row">
                         <span class="ad-toggle-label">跳过提示<span>跳过时弹出具体原因</span></span>
                         <button class="ad-mini-switch ad-skiptoast" type="button" role="switch"><i></i></button>
@@ -4127,6 +4147,24 @@
                         <span>ms</span>
                         <em class="ad-hint">300–5000（默认 1300）</em>
                     </div>
+                    <div class="ad-sec-title">面板外观</div>
+                    <div class="ad-set-row">
+                        <span>浮窗大小</span>
+                        <input class="ad-num ad-size-num" type="number"
+                               min="${LIMIT.sizeMin}" max="${LIMIT.sizeMax}" step="1" value="${state.size}">
+                        <span>px</span>
+                        <em class="ad-hint">建议 36–64（8–200）</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>透明度</span>
+                        <input class="ad-num ad-op-num" type="number"
+                               min="${LIMIT.opacityMin}" max="${LIMIT.opacityMax}" step="1" value="${state.opacity}">
+                        <span>%</span>
+                        <input class="ad-range ad-op-range" type="range"
+                               min="${LIMIT.opacityMin}" max="${LIMIT.opacityMax}" step="1" value="${state.opacity}">
+                    </div>
+                    <div class="ad-tip" style="font-size:10px">透明度建议 20–100（1–100，设为 1 几乎看不见）。所有数值可自由填写，括号内为技术边界。</div>
+                    <button class="ad-reset" type="button">恢复默认（位置 / 大小 / 透明度）</button>
                     <div class="ad-toggle-row">
                         <span class="ad-toggle-label">无操作自动隐藏<span>面板和子窗口闲置一段时间后自动收起</span></span>
                         <button class="ad-mini-switch ad-autohide" type="button" role="switch"><i></i></button>
@@ -4138,35 +4176,7 @@
                         <span>ms</span>
                         <em class="ad-hint">建议 5000–30000（2s–10min）</em>
                     </div>
-
-                    <div class="ad-set-row">
-                        <span>跳过延迟</span>
-                        <input class="ad-num ad-delay-num" type="number"
-                               min="0" max="600000" step="10" value="${state.detectDelay}">
-                        <span>ms</span>
-                        <em class="ad-hint">建议 100–300（0–60万）</em>
-                    </div>
-                    <div class="ad-set-row">
-                        <span>冷却时长</span>
-                        <input class="ad-num ad-cool-num" type="number"
-                               min="0" max="600000" step="50" value="${state.cooldown}">
-                        <span>ms</span>
-                        <em class="ad-hint">建议 200–800（0–60万）</em>
-                    </div>
-                    <div class="ad-set-row">
-                        <span>单步等待</span>
-                        <input class="ad-num ad-step-num" type="number"
-                               min="50" max="600000" step="50" value="${state.stepWait}">
-                        <span>ms</span>
-                        <em class="ad-hint">建议 400–1000（50–60万）</em>
-                    </div>
-                    <div class="ad-set-row">
-                        <span>扫描间隔</span>
-                        <input class="ad-num ad-poll-num" type="number"
-                               min="50" max="600000" step="50" value="${state.pollMs}">
-                        <span>ms</span>
-                        <em class="ad-hint">建议 250–800（50–60万）</em>
-                    </div>
+                    <div class="ad-sec-title">词库</div>
                     <div class="ad-set-row">
                         <span>屏蔽词上限</span>
                         <input class="ad-num ad-kwlimit-num" type="number"
@@ -4181,18 +4191,6 @@
                                min="1" max="1000000" step="10" value="${state.whitelistLimit}">
                         <span>个</span>
                         <em class="ad-hint">建议 20–60（1–100万）</em>
-                    </div>
-                    <div class="ad-set-row">
-                        <span>每分钟上限</span>
-                        <input class="ad-num ad-maxper-num" type="number"
-                               min="1" max="10000" step="5" value="${state.maxPerMinute}">
-                        <span>次</span>
-                        <em class="ad-hint">建议 20–60（1–1万）</em>
-                    </div>
-                    <div class="ad-tip" style="font-size:10px">检测到广告后等待「跳过延迟」再跳；两次跳过之间至少间隔「冷却时长」；每次动作后最多等「单步等待」；「扫描间隔」是检测循环的频率。单步等待低于 400、扫描间隔低于 250 容易误判。</div>
-                    <div class="ad-io-row">
-                        <button class="ad-export" type="button">导出配置</button>
-                        <button class="ad-import" type="button">导入配置</button>
                     </div>
                 </div>
 
