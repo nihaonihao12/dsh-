@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.21.0
+// @version      7.21.1
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.21.0 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.21.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1372,10 +1372,23 @@
         return null;
     }
 
-    // 扫描范围：默认只扫当前卡片；开了「扫描全页面」就扫整个 body
+    // 扫描范围：默认只扫当前卡片的「视频信息区」；开了「扫描全页面」才扫整个 body
     function getScanScope() {
         if (state.scanFullPage) return document.body || document.documentElement;
-        return getCurrentCard() || document.body || document.documentElement;
+
+        const card = getCurrentCard();
+        if (!card) return document.body || document.documentElement;
+
+        // 抖音把评论区嵌在卡片容器内部，直接扫整个卡片会把右侧评论文字
+        // 当成视频内容（例如评论里的「男生」会命中屏蔽词）。
+        // 这里只取视频信息区：标题、作者、话题都在里面，评论不在。
+        try {
+            const info = card.querySelector('[data-e2e="video-info"]')
+                || card.querySelector('[data-e2e="video-desc"]');
+            if (info) return info;
+        } catch (e) { /* ignore */ }
+
+        return card;
     }
 
     function safeRect(el) {
@@ -1418,6 +1431,9 @@
                         const e2e = el.getAttribute('data-e2e');
                         if ((e2e === 'feed-item' || e2e === 'feed-live') && !el.contains(curCard)) continue;
                     }
+
+                    // 评论区：整棵子树跳过（抖音把评论嵌在卡片容器内）
+                    if (el.closest && el.closest('[data-e2e="comment-list"], [data-e2e="video-comment-more"], [class*="comment-item-"]')) continue;
 
                     const r = safeRect(el);
                     if (!r) continue;
