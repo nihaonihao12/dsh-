@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.20.1
+// @version      7.21.0
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.20.1 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.21.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -290,6 +290,8 @@
         muteDuration: 'adskip.v2.muteDuration',
         toastDuration: 'adskip.v2.toastDuration',
         toastMax: 'adskip.v2.toastMax',
+        highlightEnabled: 'adskip.v2.highlightEnabled',
+        highlightDuration: 'adskip.v2.highlightDuration',
         tagHits: 'adskip.v2.tagHits',
         exemptNotOverrideAds: 'adskip.v2.exemptNotOverrideAds',
         exemptBloggerAds: 'adskip.v2.exemptBloggerAds',
@@ -385,6 +387,9 @@
         // 跳过原因浮窗：停留时长与同时展示数量
         toastDuration: clampNum(store.get(KEYS.toastDuration, 5000), 1000, 20000, 5000),
         toastMax: clampNum(store.get(KEYS.toastMax, 3), 1, 8, 3),
+        // 检测时在页面上闪烁命中的关键词
+        highlightEnabled: store.get(KEYS.highlightEnabled, true),
+        highlightDuration: clampNum(store.get(KEYS.highlightDuration, 1300), 300, 5000, 1300),
         exemptNotOverrideAds: store.get(KEYS.exemptNotOverrideAds, false),
         // 博主豁免词（@ 开头）不覆盖广告：只放行普通视频，博主的带货广告仍然跳过
         exemptBloggerAds: store.get(KEYS.exemptBloggerAds, false),
@@ -667,6 +672,108 @@
         const t = String(text || '').trim().toLowerCase();
         if (!t) return false;
         return state.adTexts.some(k => String(k).toLowerCase() === t);
+    }
+
+    /* ---------- 检测时在页面上闪烁命中词 ---------- */
+    const HIGHLIGHT_COLORS = {
+        block: 'rgba(248,113,113,.55)',   // 屏蔽：红
+        exempt: 'rgba(74,222,128,.55)',   // 豁免：绿
+        super: 'rgba(163,230,53,.6)',     // 强豁免：黄绿
+        adtext: 'rgba(217,70,239,.55)'    // 广告文字：艳紫
+    };
+
+    // 找出某个词在页面文本里的所有位置（不修改原 DOM）
+    function findWordRects(word) {
+        const rects = [];
+        if (!word || !document.body) return rects;
+
+        const lw = word.toLowerCase();
+        let node;
+        let visited = 0;
+
+        try {
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+                acceptNode(n) {
+                    const p = n.parentElement;
+                    if (!p) return NodeFilter.FILTER_REJECT;
+                    if (p.closest('#adskip-panel-wrap, #adskip-fab, #adskip-toasts, #adskip-toast, #adskip-highlights, .ad-pick-menu, script, style, noscript')) {
+                        return NodeFilter.FILTER_REJECT;
+                    }
+                    const t = n.nodeValue;
+                    if (!t || !t.toLowerCase().includes(lw)) return NodeFilter.FILTER_REJECT;
+                    return NodeFilter.FILTER_ACCEPT;
+                }
+            });
+
+            while ((node = walker.nextNode()) && visited++ < 4000) {
+                const text = node.nodeValue;
+                const lower = text.toLowerCase();
+                let idx = lower.indexOf(lw);
+
+                while (idx >= 0) {
+                    const range = document.createRange();
+                    try {
+                        range.setStart(node, idx);
+                        range.setEnd(node, idx + word.length);
+                        const rs = range.getClientRects();
+                        for (const r of rs) {
+                            if (r.width >= 4 && r.height >= 6) {
+                                rects.push({ left: r.left, top: r.top, width: r.width, height: r.height });
+                            }
+                        }
+                    } catch (e) { /* ignore */ }
+
+                    idx = lower.indexOf(lw, idx + word.length);
+                    if (rects.length > 120) return rects;
+                }
+            }
+        } catch (e) { /* ignore */ }
+
+        return rects;
+    }
+
+    // hits: [{ text, kind }]，kind ∈ block / exempt / super / adtext
+    function highlightHits(hits) {
+        if (!state.highlightEnabled) return;
+
+        const list = (hits || []).filter(h => h && h.text);
+        if (!list.length) return;
+
+        const old = document.getElementById('adskip-highlights');
+        if (old) old.remove();
+
+        const box = document.createElement('div');
+        box.id = 'adskip-highlights';
+        document.body.appendChild(box);
+
+        let painted = 0;
+
+        list.forEach(h => {
+            const color = HIGHLIGHT_COLORS[h.kind] || HIGHLIGHT_COLORS.block;
+            const rects = findWordRects(h.text);
+
+            rects.forEach(r => {
+                if (painted > 200) return;
+                painted++;
+
+                const d = document.createElement('div');
+                d.className = 'ad-hl';
+                d.style.left = r.left + 'px';
+                d.style.top = r.top + 'px';
+                d.style.width = r.width + 'px';
+                d.style.height = r.height + 'px';
+                d.style.background = color;
+                box.appendChild(d);
+            });
+        });
+
+        if (!box.children.length) {
+            box.remove();
+            return;
+        }
+
+        const dur = clampNum(state.highlightDuration, 300, 5000, 1300);
+        setTimeout(() => { box.remove(); }, dur);
     }
 
     // 格式：豁免1 | 豁免2 // 屏蔽1 | 屏蔽2
@@ -3243,6 +3350,24 @@
             margin-left: 2px;
             color: #fbbf24;
         }
+
+        /* 检测时页面上闪烁的命中词色块 */
+        #adskip-highlights {
+            position: fixed;
+            inset: 0;
+            z-index: 2147483646;
+            pointer-events: none;
+        }
+        .ad-hl {
+            position: fixed;
+            pointer-events: none;
+            border-radius: 3px;
+            animation: adHlBlink .42s ease-in-out infinite alternate;
+        }
+        @keyframes adHlBlink {
+            from { opacity: .3; }
+            to { opacity: .95; }
+        }
         @keyframes adToastIn { from { opacity: 0; transform: translateY(8px); } }
 
         #adskip-toast {
@@ -3785,6 +3910,17 @@
                         <em class="ad-hint">1–8，超出时最旧的先消失</em>
                     </div>
                     <div class="ad-toggle-row">
+                        <span class="ad-toggle-label">检测闪烁<span>点检测时在页面上高亮命中的关键词</span></span>
+                        <button class="ad-mini-switch ad-hl-enable" type="button" role="switch"><i></i></button>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>闪烁时长</span>
+                        <input class="ad-num ad-hl-duration" type="number"
+                               min="300" max="5000" step="100" value="${state.highlightDuration}">
+                        <span>ms</span>
+                        <em class="ad-hint">300–5000（默认 1300）</em>
+                    </div>
+                    <div class="ad-toggle-row">
                         <span class="ad-toggle-label">豁免不覆盖广告<span>命中豁免词时，明确广告仍然跳过</span></span>
                         <button class="ad-mini-switch ad-exemptads" type="button" role="switch"><i></i></button>
                     </div>
@@ -4086,6 +4222,8 @@
             store.del(KEYS.muteDuration);
             store.del(KEYS.toastDuration);
             store.del(KEYS.toastMax);
+            store.del(KEYS.highlightEnabled);
+            store.del(KEYS.highlightDuration);
             store.del(KEYS.adBadgeEnabled);
             store.del(KEYS.shopAnchorEnabled);
             store.del(KEYS.shopTextEnabled);
@@ -4125,6 +4263,8 @@
             state.muteDuration = 650;
             state.toastDuration = 5000;
             state.toastMax = 3;
+            state.highlightEnabled = true;
+            state.highlightDuration = 1300;
             state.adBadgeEnabled = true;
             state.shopAnchorEnabled = true;
             state.shopTextEnabled = true;
@@ -4537,6 +4677,28 @@
             });
         }
 
+        // 检测闪烁
+        const hlEnableBtn = panelWrap.querySelector('.ad-hl-enable');
+        if (hlEnableBtn) {
+            hlEnableBtn.addEventListener('click', () => {
+                state.highlightEnabled = !state.highlightEnabled;
+                store.set(KEYS.highlightEnabled, state.highlightEnabled);
+                syncToggleUI();
+                toast(state.highlightEnabled ? '检测闪烁已开启' : '检测闪烁已关闭');
+            });
+        }
+
+        const hlDurNum = panelWrap.querySelector('.ad-hl-duration');
+        if (hlDurNum) {
+            hlDurNum.addEventListener('change', () => {
+                const v = clampNum(hlDurNum.value, 300, 5000, state.highlightDuration);
+                hlDurNum.value = v;
+                state.highlightDuration = v;
+                store.set(KEYS.highlightDuration, v);
+                toast('闪烁时长已设为 ' + v + 'ms');
+            });
+        }
+
         // 豁免不覆盖广告
         const exemptAdsBtn = panelWrap.querySelector('.ad-exemptads');
         if (exemptAdsBtn) {
@@ -4729,6 +4891,7 @@
         const autoHide = panelWrap && panelWrap.querySelector('.ad-autohide');
         const blockLive = panelWrap && panelWrap.querySelector('.ad-blocklive');
         const superExempt = panelWrap && panelWrap.querySelector('.ad-superexempt');
+        const hlEnable = panelWrap && panelWrap.querySelector('.ad-hl-enable');
         const kwOn = panelWrap && panelWrap.querySelector('.ad-kw-on');
         const wlOn = panelWrap && panelWrap.querySelector('.ad-wl-on');
         const elemOn = panelWrap && panelWrap.querySelector('.ad-elem-on');
@@ -4751,6 +4914,7 @@
         if (autoHide) autoHide.classList.toggle('on', !!state.autoHideEnabled);
         if (blockLive) blockLive.classList.toggle('on', !!state.blockLive);
         if (superExempt) superExempt.classList.toggle('on', !!state.superExemptEnabled);
+        if (hlEnable) hlEnable.classList.toggle('on', !!state.highlightEnabled);
         if (kwOn) kwOn.classList.toggle('on', !!state.keywordEnabled);
         if (wlOn) wlOn.classList.toggle('on', !!state.whitelistEnabled);
         if (elemOn) elemOn.classList.toggle('on', !!state.elementEnabled);
@@ -5114,6 +5278,8 @@
                     muteDuration: state.muteDuration,
                     toastDuration: state.toastDuration,
                     toastMax: state.toastMax,
+                    highlightEnabled: !!state.highlightEnabled,
+                    highlightDuration: state.highlightDuration,
                     exemptNotOverrideAds: !!state.exemptNotOverrideAds,
                     exemptBloggerAds: !!state.exemptBloggerAds,
                     superExemptEnabled: !!state.superExemptEnabled,
@@ -5221,6 +5387,8 @@
         if (typeof o.muteDuration === 'number') { state.muteDuration = clampNum(o.muteDuration, 0, 5000, state.muteDuration); store.set(KEYS.muteDuration, state.muteDuration); }
         if (typeof o.toastDuration === 'number') { state.toastDuration = clampNum(o.toastDuration, 1000, 20000, state.toastDuration); store.set(KEYS.toastDuration, state.toastDuration); }
         if (typeof o.toastMax === 'number') { state.toastMax = clampNum(o.toastMax, 1, 8, state.toastMax); store.set(KEYS.toastMax, state.toastMax); }
+        if (typeof o.highlightEnabled === 'boolean') { state.highlightEnabled = o.highlightEnabled; store.set(KEYS.highlightEnabled, state.highlightEnabled); }
+        if (typeof o.highlightDuration === 'number') { state.highlightDuration = clampNum(o.highlightDuration, 300, 5000, state.highlightDuration); store.set(KEYS.highlightDuration, state.highlightDuration); }
         if (typeof o.exemptNotOverrideAds === 'boolean') { state.exemptNotOverrideAds = o.exemptNotOverrideAds; store.set(KEYS.exemptNotOverrideAds, state.exemptNotOverrideAds); }
         if (typeof o.exemptBloggerAds === 'boolean') { state.exemptBloggerAds = o.exemptBloggerAds; store.set(KEYS.exemptBloggerAds, state.exemptBloggerAds); }
         if (typeof o.superExemptEnabled === 'boolean') { state.superExemptEnabled = o.superExemptEnabled; store.set(KEYS.superExemptEnabled, state.superExemptEnabled); }
@@ -5276,6 +5444,7 @@
         set('.ad-mutedur-num', state.muteDuration);
         set('.ad-toastdur-num', state.toastDuration);
         set('.ad-toastmax-num', state.toastMax);
+        set('.ad-hl-duration', state.highlightDuration);
     }
 
     function closeImportDialog() {
@@ -6016,6 +6185,8 @@
                 muteDuration: state.muteDuration,
                 toastDuration: state.toastDuration,
                 toastMax: state.toastMax,
+                highlightEnabled: !!state.highlightEnabled,
+                highlightDuration: state.highlightDuration,
                 adBadgeEnabled: !!state.adBadgeEnabled,
                 shopAnchorEnabled: !!state.shopAnchorEnabled,
                 shopTextEnabled: !!state.shopTextEnabled,
@@ -6258,6 +6429,24 @@
         });
 
         showSkipToastCard({ exempts, blocks, detail: summary });
+
+        // 页面上闪烁命中的词：四种颜色区分来源
+        if (state.highlightEnabled) {
+            const hits = [];
+
+            exempts.forEach(t => {
+                hits.push({
+                    text: t,
+                    kind: (state.superExemptEnabled && isSuperWhitelist(t)) ? 'super' : 'exempt'
+                });
+            });
+
+            blocks.forEach(t => {
+                hits.push({ text: t, kind: isAdTextWord(t) ? 'adtext' : 'block' });
+            });
+
+            highlightHits(hits);
+        }
     }
 
     // 打开面板并跳到可读日志
