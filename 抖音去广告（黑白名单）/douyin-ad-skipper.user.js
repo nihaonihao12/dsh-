@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.15.1
+// @version      7.15.2
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.15.1 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.15.2 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -721,10 +721,8 @@
 
         const cards = document.querySelectorAll('[data-e2e-vid], [data-e2e="feed-live"]');
         for (const el of cards) {
-            // 跳过抖音预加载的直播小窗（#slider-card.isSmallWindow）：
-            // 它是 168×298 的浮层，会让普通视频被误判成直播或抢占"当前卡片"
-            if (el.id === 'slider-card') continue;
-            if (el.classList && el.classList.contains('isSmallWindow')) continue;
+            // 跳过抖音预加载的直播小窗；真正的直播整屏卡不在此列
+            if (isSmallLiveWindow(el)) continue;
 
             const area = viewportOverlap(el);
             if (area > bestArea) {
@@ -1178,11 +1176,16 @@
         }
     }
 
-    // 抖音预加载的直播小窗（168×298 浮层，带 data-e2e=feed-live）
+    // 抖音预加载的直播小窗：带 isSmallWindow 类、尺寸很小（约 168×298）。
+    // 注意不能按 id="slider-card" 判断——真正的直播整屏卡片也使用这个 id，
+    // 按 id 过滤会把正在播放的直播间一起排除掉。
     function isSmallLiveWindow(el) {
         if (!el) return false;
-        if (el.id === 'slider-card') return true;
         if (el.classList && el.classList.contains('isSmallWindow')) return true;
+
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && (r.width < 200 || r.height < 200)) return true;
+
         return false;
     }
 
@@ -1229,10 +1232,9 @@
 
                 // 主判据：卡片内出现直播间提示
                 if (detectLivePrompt(card)) return true;
+            } else if (detectLivePrompt(document.body)) {
+                return true;
             }
-
-            // 卡片没取到时，退回看整个可见区域
-            if (!card && detectLivePrompt(document.body)) return true;
 
             return false;
         } catch (e) {
