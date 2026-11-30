@@ -1,7 +1,7 @@
-// ==UserScript==
+﻿// ==UserScript==
 // @name         抖音评分标记（快捷键）
 // @namespace    dsh.local.douyin.scorehotkey
-// @version      9.0.0
+// @version      9.1.0
 // @description  评分制过滤 + 快捷键标注：按 Z 喜欢 / R 讨厌即自动调整命中标签权重，并抓取话题标签入词库；空格暂停跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分标记脚本 v9.0.0 —— 完整免责声明
+ * 抖音评分标记脚本 v9.1.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -4084,6 +4084,34 @@
                 </div>
 
                 <div class="ad-page ad-sub" data-page="settings" hidden>
+                    <div class="ad-sec-title">快捷键标注</div>
+                    <div class="ad-toggle-row">
+                        <span class="ad-toggle-label">启用快捷键<span>Z 喜欢 / R 讨厌 / Alt 暂停跳过</span></span>
+                        <button class="ad-mini-switch ad-hotkey-enable" type="button" role="switch"><i></i></button>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>喜欢加</span>
+                        <input class="ad-num ad-like-delta" type="number" min="1" max="1000" step="1" value="${state.likeDelta}">
+                        <span>分</span>
+                        <em class="ad-hint">命中词评分 +该值</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>讨厌减</span>
+                        <input class="ad-num ad-dislike-delta" type="number" min="1" max="1000" step="1" value="${state.dislikeDelta}">
+                        <span>分</span>
+                        <em class="ad-hint">命中词评分 -该值</em>
+                    </div>
+                    <div class="ad-toggle-row">
+                        <span class="ad-toggle-label">自动收录话题<span>按 Z/R 时把视频话题标签加进词库</span></span>
+                        <button class="ad-mini-switch ad-autocapture" type="button" role="switch"><i></i></button>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>收录分</span>
+                        <input class="ad-num ad-cap-exempt" type="number" step="1" value="${state.captureExemptScore}" title="喜欢时收录的分数">
+                        <input class="ad-num ad-cap-block" type="number" step="1" value="${state.captureBlockScore}" title="讨厌时收录的分数">
+                        <em class="ad-hint">豁免 / 屏蔽</em>
+                    </div>
+
                     <div class="ad-sec-title">评分权重</div>
                     <div class="ad-set-row">
                         <span>屏蔽词</span>
@@ -5099,6 +5127,45 @@
             });
         }
 
+        // 快捷键标注设置
+        const hotkeyEnableBtn = panelWrap.querySelector('.ad-hotkey-enable');
+        if (hotkeyEnableBtn) {
+            hotkeyEnableBtn.addEventListener('click', () => {
+                state.hotkeyEnabled = !state.hotkeyEnabled;
+                store.set(KEYS.hotkeyEnabled, state.hotkeyEnabled);
+                syncToggleUI();
+                toast(state.hotkeyEnabled ? '快捷键已开启' : '快捷键已关闭');
+            });
+        }
+
+        const autoCaptureBtn = panelWrap.querySelector('.ad-autocapture');
+        if (autoCaptureBtn) {
+            autoCaptureBtn.addEventListener('click', () => {
+                state.autoCapture = !state.autoCapture;
+                store.set(KEYS.autoCapture, state.autoCapture);
+                syncToggleUI();
+                toast(state.autoCapture ? '自动收录话题已开启' : '自动收录话题已关闭');
+            });
+        }
+
+        [
+            ['.ad-like-delta', 'likeDelta', 1, 1000],
+            ['.ad-dislike-delta', 'dislikeDelta', 1, 1000],
+            ['.ad-cap-exempt', 'captureExemptScore', 0, 10000],
+            ['.ad-cap-block', 'captureBlockScore', -10000, 0]
+        ].forEach(([sel, key2, min, max]) => {
+            const el = panelWrap.querySelector(sel);
+            if (!el) return;
+
+            el.addEventListener('change', () => {
+                const v = clampNum(el.value, min, max, state[key2]);
+                el.value = v;
+                state[key2] = v;
+                store.set(KEYS[key2], v);
+                toast('已更新：' + key2 + ' = ' + v);
+            });
+        });
+
         // 屏蔽直播
         const blockLiveBtn = panelWrap.querySelector('.ad-blocklive');
         if (blockLiveBtn) {
@@ -5240,6 +5307,8 @@
         const autoHide = panelWrap && panelWrap.querySelector('.ad-autohide');
         const blockLive = panelWrap && panelWrap.querySelector('.ad-blocklive');
         const hlEnable = panelWrap && panelWrap.querySelector('.ad-hl-enable');
+        const hotkeyEnable = panelWrap && panelWrap.querySelector('.ad-hotkey-enable');
+        const autoCapture = panelWrap && panelWrap.querySelector('.ad-autocapture');
         const kwOn = panelWrap && panelWrap.querySelector('.ad-kw-on');
         const wlOn = panelWrap && panelWrap.querySelector('.ad-wl-on');
         const elemOn = panelWrap && panelWrap.querySelector('.ad-elem-on');
@@ -5260,6 +5329,8 @@
         if (autoHide) autoHide.classList.toggle('on', !!state.autoHideEnabled);
         if (blockLive) blockLive.classList.toggle('on', !!state.blockLive);
         if (hlEnable) hlEnable.classList.toggle('on', !!state.highlightEnabled);
+        if (hotkeyEnable) hotkeyEnable.classList.toggle('on', !!state.hotkeyEnabled);
+        if (autoCapture) autoCapture.classList.toggle('on', !!state.autoCapture);
         if (kwOn) kwOn.classList.toggle('on', !!state.keywordEnabled);
         if (wlOn) wlOn.classList.toggle('on', !!state.whitelistEnabled);
         if (elemOn) elemOn.classList.toggle('on', !!state.elementEnabled);
@@ -5991,6 +6062,12 @@
         // 评分权重与扫描模式
         set('.ad-w-blockword', state.blockWordWeight);
         set('.ad-w-exemptword', state.exemptWordWeight);
+        set('.ad-like-delta', state.likeDelta);
+        set('.ad-dislike-delta', state.dislikeDelta);
+        set('.ad-cap-exempt', state.captureExemptScore);
+        set('.ad-cap-block', state.captureBlockScore);
+        set('.ad-kw-block-score', state.blockScoreMemory);
+        set('.ad-kw-exempt-score', state.exemptScoreMemory);
         set('.ad-w-blockel', state.blockElementWeight);
         set('.ad-w-exemptel', state.exemptElementWeight);
         set('.ad-w-ad', state.presetAdWeight);
@@ -6757,14 +6834,25 @@
 
             const t = e.target;
             if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.ctrlKey || e.metaKey) return;
 
             const key = String(e.key || '').toLowerCase();
 
+            // Alt 暂停 / 恢复自动跳过（避开空格与抖音暂停的冲突）
+            if (e.code === 'AltLeft' || e.code === 'AltRight' || key === 'alt') {
+                if (e.repeat) return;
+                e.preventDefault();
+                toggleSkipPause();
+                return;
+            }
+
+            if (e.altKey) return;   // Alt 组合键不参与
+
             if (key === 'z') markVideo('like');
             else if (key === 'r') markVideo('dislike');
-            else if (e.code === 'Space') toggleSkipPause();
         }, true);
+
+        // 松手 Alt 也跟着恢复，避免长按重复触发
     }
 
     function updateStat() {
