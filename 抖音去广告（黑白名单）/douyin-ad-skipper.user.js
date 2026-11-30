@@ -1,7 +1,7 @@
-﻿// ==UserScript==
+// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.15.2
+// @version      7.16.0
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.15.2 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.16.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -751,9 +751,9 @@
             const id = card.getAttribute('data-e2e-vid');
             if (id) return id;
 
-            // 直播间没有 data-e2e-vid，用一个稳定的伪 id 参与去重
-            const isLive = card.getAttribute('data-e2e') === 'feed-live'
-                || (card.querySelector && !!card.querySelector('[data-e2e="feed-live"]'));
+            // 直播间没有 data-e2e-vid，用一个稳定的伪 id 参与去重。
+            // 判据与 isLiveCard 保持一致：只看字样，不看 data-e2e 与尺寸。
+            const isLive = detectLivePrompt(card);
 
             if (isLive) {
                 let key = null;
@@ -1176,17 +1176,11 @@
         }
     }
 
-    // 抖音预加载的直播小窗：带 isSmallWindow 类、尺寸很小（约 168×298）。
-    // 注意不能按 id="slider-card" 判断——真正的直播整屏卡片也使用这个 id，
-    // 按 id 过滤会把正在播放的直播间一起排除掉。
+    // 抖音预加载的直播小窗：只按 isSmallWindow 类识别，不用尺寸判断。
+    // 注意不能按 id="slider-card" 判断——真正的直播整屏卡片也用这个 id。
     function isSmallLiveWindow(el) {
         if (!el) return false;
-        if (el.classList && el.classList.contains('isSmallWindow')) return true;
-
-        const r = el.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0 && (r.width < 200 || r.height < 200)) return true;
-
-        return false;
+        return !!(el.classList && el.classList.contains('isSmallWindow'));
     }
 
     // 直播间预览浮层：卡片内出现「点击或按 F 进入直播间」提示条，
@@ -1218,25 +1212,15 @@
         return false;
     }
 
-    // 当前卡片是不是直播间
+    // 当前卡片是不是直播间：只认字样，不看标签属性与尺寸。
+    // 判据来自页面实际 UI：
+    //   1) 「点击或按 F 进入直播间」提示条（.rP4zUKDk）
+    //   2) 「直播中」标签（.semi-tag-content）
     function isLiveCard() {
         try {
             const card = getCurrentCard();
-
-            if (card) {
-                // 卡片本身就是直播项（排除预加载小窗）
-                if (card.getAttribute('data-e2e') === 'feed-live' && !isSmallLiveWindow(card)) {
-                    const r = card.getBoundingClientRect();
-                    if (r.width >= 200 && r.height >= 200) return true;
-                }
-
-                // 主判据：卡片内出现直播间提示
-                if (detectLivePrompt(card)) return true;
-            } else if (detectLivePrompt(document.body)) {
-                return true;
-            }
-
-            return false;
+            if (card) return detectLivePrompt(card);
+            return detectLivePrompt(document.body);
         } catch (e) {
             return false;
         }
@@ -1246,14 +1230,16 @@
     function liveDebugInfo() {
         try {
             const card = getCurrentCard();
-            const liveEl = card && card.querySelector ? card.querySelector('[data-e2e="feed-live"]') : null;
-            const r = liveEl ? liveEl.getBoundingClientRect() : null;
 
             let prompt = false;
+            let promptText = '';
             let tag = false;
             try {
                 const hintEl = card ? card.querySelector('.rP4zUKDk') : null;
-                prompt = !!hintEl && (hintEl.textContent || '').includes('进入直播间');
+                if (hintEl) {
+                    promptText = (hintEl.textContent || '').replace(/\s+/g, ' ').trim();
+                    prompt = promptText.includes('进入直播间');
+                }
                 if (card) {
                     const tags = card.querySelectorAll('.semi-tag-content');
                     for (const t of tags) {
@@ -1269,10 +1255,8 @@
                     const c = card.getBoundingClientRect();
                     return { w: Math.round(c.width), h: Math.round(c.height) };
                 })() : null,
-                hasLiveChild: !!liveEl,
-                isSmallWindow: isSmallLiveWindow(card),
-                liveRect: r ? { w: Math.round(r.width), h: Math.round(r.height) } : null,
                 hintVisible: prompt,
+                hintText: promptText.slice(0, 60),
                 liveTagVisible: tag,
                 liveCount: document.querySelectorAll('[data-e2e="feed-live"]').length,
                 blockLive: !!state.blockLive,
