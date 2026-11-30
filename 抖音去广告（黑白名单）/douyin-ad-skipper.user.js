@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.18.0
+// @version      7.18.1
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.18.0 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.18.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -3837,6 +3837,9 @@
             store.set(KEYS.keywords, state.keywords);
             input.value = '';
             renderTags();
+            // 只有新增词才滚回顶部；删除等其它重渲染不动滚动位置
+            const kwBox = getListBox('tags');
+            if (kwBox) kwBox.scrollTop = 0;
             toast('已添加：' + raw);
         };
 
@@ -3881,6 +3884,8 @@
             store.set(KEYS.whitelist, state.whitelist);
             wlInput.value = '';
             renderWhitelist();
+            const wlBox = getListBox('whitelist');
+            if (wlBox) wlBox.scrollTop = 0;
             toast('已豁免：' + raw);
         };
 
@@ -4284,6 +4289,8 @@
             store.set(KEYS.adTexts, state.adTexts);
             adTextInput.value = '';
             renderAdTexts();
+            const atBox = getListBox('adtext');
+            if (atBox) atBox.scrollTop = 0;
             toast('已添加广告文字：' + raw);
             check();
         };
@@ -5247,6 +5254,9 @@
 
         const box = panelWrap && panelWrap.querySelector('.ad-wl-tags');
         if (!box) return;
+        // 重建 DOM 会把滚动位置清零：先记住，渲染完恢复
+        const keepTop = box.scrollTop;
+
 
         const countEl = panelWrap.querySelector('.ad-wl-count');
         const q = whitelistFilter.trim().toLowerCase();
@@ -5266,7 +5276,7 @@
             empty.className = 'ad-empty';
             empty.textContent = '暂无豁免词（命中后不跳过）';
             box.appendChild(empty);
-            box.scrollTop = 0;
+            box.scrollTop = keepTop;
             return;
         }
 
@@ -5275,7 +5285,7 @@
             empty.className = 'ad-empty';
             empty.textContent = '没有匹配的标签';
             box.appendChild(empty);
-            box.scrollTop = 0;
+            box.scrollTop = keepTop;
             return;
         }
 
@@ -5319,8 +5329,9 @@
             return tag;
         }, '豁免词');
 
-        box.scrollTop = 0;
         updateEntryCounts();
+
+        box.scrollTop = keepTop;
     }
 
     // 关键词已存在时：清掉搜索过滤、滚动到该标签并高亮
@@ -5369,6 +5380,9 @@
 
         const box = panelWrap && panelWrap.querySelector('.ad-adtext-tags');
         if (!box) return;
+        // 重建 DOM 会把滚动位置清零：先记住，渲染完恢复
+        const keepTop = box.scrollTop;
+
 
         const countEl = panelWrap.querySelector('.ad-text-count');
         const q = adTextFilter.trim().toLowerCase();
@@ -5388,7 +5402,7 @@
             empty.className = 'ad-empty';
             empty.textContent = '暂无广告文字（命中后按广告处理）';
             box.appendChild(empty);
-            box.scrollTop = 0;
+            box.scrollTop = keepTop;
             updateEntryCounts();
             return;
         }
@@ -5398,7 +5412,7 @@
             empty.className = 'ad-empty';
             empty.textContent = '没有匹配的标签';
             box.appendChild(empty);
-            box.scrollTop = 0;
+            box.scrollTop = keepTop;
             updateEntryCounts();
             return;
         }
@@ -5427,8 +5441,9 @@
             return tag;
         }, '广告文字');
 
-        box.scrollTop = 0;
         updateEntryCounts();
+
+        box.scrollTop = keepTop;
     }
 
     /* ---------- 批量删除 ---------- */
@@ -5722,6 +5737,9 @@
 
         const box = panelWrap && panelWrap.querySelector('.ad-tags');
         if (!box) return;
+        // 重建 DOM 会把滚动位置清零：先记住，渲染完恢复
+        const keepTop = box.scrollTop;
+
 
         const countEl = panelWrap.querySelector('.ad-tag-count');
         const q = keywordFilter.trim().toLowerCase();
@@ -5741,7 +5759,7 @@
             empty.className = 'ad-empty';
             empty.textContent = '暂无屏蔽标签，先添加几个试试';
             box.appendChild(empty);
-            box.scrollTop = 0;
+            box.scrollTop = keepTop;
             return;
         }
 
@@ -5750,7 +5768,7 @@
             empty.className = 'ad-empty';
             empty.textContent = '没有匹配的标签';
             box.appendChild(empty);
-            box.scrollTop = 0;
+            box.scrollTop = keepTop;
             return;
         }
 
@@ -5778,9 +5796,9 @@
             return tag;
         }, '关键词');
 
-        // 新词在最前面，滚回顶部保证可见
-        box.scrollTop = 0;
         updateEntryCounts();
+
+        box.scrollTop = keepTop;
     }
 
     function updateStat() {
