@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分过滤
 // @namespace    dsh.local.douyin.scorefilter
-// @version      8.1.0
+// @version      8.1.1
 // @description  评分制过滤：屏蔽词扣分、豁免词加分，元素与预制检测计分，页面总分小于 0 自动跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分过滤脚本 v8.1.0 —— 完整免责声明
+ * 抖音评分过滤脚本 v8.1.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -3764,25 +3764,25 @@
 
                 <div class="ad-page" data-page="home">
                     <div class="ad-entry" data-target="tags">
-                        <span class="ad-entry-name">屏蔽标签</span>
+                        <span class="ad-entry-name">屏蔽词</span>
                         <span class="ad-entry-count" data-count="kw">0</span>
                         <button class="ad-mini-switch ad-kw-on" type="button" role="switch"><i></i></button>
                         <span class="ad-entry-arrow">›</span>
                     </div>
                     <div class="ad-entry" data-target="whitelist">
-                        <span class="ad-entry-name">豁免标签</span>
+                        <span class="ad-entry-name">豁免词</span>
                         <span class="ad-entry-count" data-count="wl">0</span>
                         <button class="ad-mini-switch ad-wl-on" type="button" role="switch"><i></i></button>
                         <span class="ad-entry-arrow">›</span>
                     </div>
                     <div class="ad-entry" data-target="elements">
-                        <span class="ad-entry-name">屏蔽元素</span>
+                        <span class="ad-entry-name">元素管理</span>
                         <span class="ad-entry-count" data-count="elem">0</span>
                         <button class="ad-mini-switch ad-elem-on" type="button" role="switch"><i></i></button>
                         <span class="ad-entry-arrow">›</span>
                     </div>
                     <div class="ad-entry" data-target="ads">
-                        <span class="ad-entry-name">广告屏蔽</span>
+                        <span class="ad-entry-name">预制检测</span>
                         <span class="ad-entry-count" data-count="adtext">0</span>
                         <button class="ad-mini-switch ad-ads-on" type="button" role="switch"><i></i></button>
                         <span class="ad-entry-arrow">›</span>
@@ -3888,7 +3888,7 @@
                 </div>
 
                 <div class="ad-page ad-sub" data-page="ads" hidden>
-                    <div class="ad-sec-title">内置判定</div>
+                    <div class="ad-sec-title">预制广告检测（每命中一项 ${state.presetAdWeight}）</div>
                     <div class="ad-feat">
                         <span class="ad-feat-name">官方广告角标</span>
                         <span class="ad-feat-desc">作者行 30×16 SVG</span>
@@ -3913,6 +3913,13 @@
                         <span class="ad-feat-name">商品卡片</span>
                         <span class="ad-feat-desc">查看详情 / 立即购买</span>
                         <button class="ad-mini-switch ad-f-card" type="button" role="switch"><i></i></button>
+                    </div>
+
+                    <div class="ad-sec-title" style="margin-top:10px">预制直播检测（命中 ${state.presetLiveWeight}）</div>
+                    <div class="ad-feat">
+                        <span class="ad-feat-name">屏蔽直播</span>
+                        <span class="ad-feat-desc">「进入直播间」提示 / 「直播中」标签</span>
+                        <button class="ad-mini-switch ad-blocklive" type="button" role="switch"><i></i></button>
                     </div>
 
                     <div class="ad-sec-title" style="margin-top:8px">广告文字</div>
@@ -4038,10 +4045,6 @@
                     <div class="ad-toggle-row">
                         <span class="ad-toggle-label">扫描全页面<span>整页扫描会算上相邻预加载卡片</span></span>
                         <button class="ad-mini-switch ad-scanfull" type="button" role="switch"><i></i></button>
-                    </div>
-                    <div class="ad-toggle-row">
-                        <span class="ad-toggle-label">屏蔽直播<span>见到直播间直接跳过（优先级同广告）</span></span>
-                        <button class="ad-mini-switch ad-blocklive" type="button" role="switch"><i></i></button>
                     </div>
                     <div class="ad-toggle-row" style="padding-left:12px">
                         <span class="ad-toggle-label">右侧互动栏豁免<span>全页扫描时跳过右侧按钮区</span></span>
@@ -6810,10 +6813,10 @@
     }
 
     const SUB_TITLES = {
-        tags: '屏蔽标签',
-        whitelist: '豁免标签',
-        elements: '屏蔽元素',
-        ads: '广告屏蔽',
+        tags: '屏蔽词',
+        whitelist: '豁免词',
+        elements: '元素管理',
+        ads: '预制检测',
         logs: '日志',
         settings: '设置'
     };
