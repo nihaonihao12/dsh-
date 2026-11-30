@@ -1,7 +1,7 @@
-// ==UserScript==
+﻿// ==UserScript==
 // @name         抖音评分过滤
 // @namespace    dsh.local.douyin.scorefilter
-// @version      8.0.0
+// @version      8.1.0
 // @description  评分制过滤：屏蔽词扣分、豁免词加分，元素与预制检测计分，页面总分小于 0 自动跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分过滤脚本 v8.0.0 —— 完整免责声明
+ * 抖音评分过滤脚本 v8.1.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -3878,11 +3878,13 @@
                 </div>
 
                 <div class="ad-page ad-sub" data-page="elements" hidden>
-                    <div class="ad-tip">在页面上右键任意元素：选「屏蔽此标签文字」加入屏蔽标签，选「豁免此标签文字」加入豁免，选「屏蔽此元素」记成元素规则，选「豁免此元素」让它不参与检测。</div>
-                    <div class="ad-tags-head">已记录 <b class="ad-elem-count">0</b> 条规则（上限 100 万）</div>
-                    <div class="ad-elements"></div>
+                    <div class="ad-tip">右键任意元素：加入屏蔽词 / 豁免词 / 屏蔽元素 / 豁免元素 / 扫描元素。</div>
+                    <div class="ad-tags-head">扫描元素 <b class="ad-scan-count">0</b> 个（其内文字参与检测）</div>
+                    <div class="ad-scan-els"></div>
                     <div class="ad-tags-head" style="margin-top:10px">豁免元素 <b class="ad-exempt-count">0</b> 个（不参与检测）</div>
                     <div class="ad-exempt-els"></div>
+                    <div class="ad-tags-head" style="margin-top:10px">屏蔽元素 <b class="ad-elem-count">0</b> 条规则</div>
+                    <div class="ad-elements"></div>
                 </div>
 
                 <div class="ad-page ad-sub" data-page="ads" hidden>
@@ -3961,6 +3963,52 @@
                 </div>
 
                 <div class="ad-page ad-sub" data-page="settings" hidden>
+                    <div class="ad-sec-title">评分权重</div>
+                    <div class="ad-tip" style="font-size:10px">页面总分低于「跳过阈值」时才跳过。命中越多次，权重叠加越多。</div>
+                    <div class="ad-set-row">
+                        <span>屏蔽词</span>
+                        <input class="ad-num ad-w-blockword" type="number" step="1" value="${state.blockWordWeight}">
+                        <em class="ad-hint">默认 -10，词库重复添加即累加</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>豁免词</span>
+                        <input class="ad-num ad-w-exemptword" type="number" step="1" value="${state.exemptWordWeight}">
+                        <em class="ad-hint">默认 +100</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>屏蔽元素</span>
+                        <input class="ad-num ad-w-blockel" type="number" step="1" value="${state.blockElementWeight}">
+                        <em class="ad-hint">默认 -100</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>豁免元素</span>
+                        <input class="ad-num ad-w-exemptel" type="number" step="1" value="${state.exemptElementWeight}">
+                        <em class="ad-hint">默认 +100</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>预制广告</span>
+                        <input class="ad-num ad-w-ad" type="number" step="1" value="${state.presetAdWeight}">
+                        <em class="ad-hint">默认 -60，每命中一项扣一次</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>预制直播</span>
+                        <input class="ad-num ad-w-live" type="number" step="1" value="${state.presetLiveWeight}">
+                        <em class="ad-hint">默认 -100</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>跳过阈值</span>
+                        <input class="ad-num ad-w-threshold" type="number" step="1" value="${state.passThreshold}">
+                        <em class="ad-hint">总分 &lt; 该值时跳过（默认 0）</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>扫描模式</span>
+                        <select class="ad-select ad-scanmode">
+                            <option value="card"${state.scanMode === 'card' ? ' selected' : ''}>只扫当前卡片</option>
+                            <option value="whitelist"${state.scanMode === 'whitelist' ? ' selected' : ''}>只扫扫描元素</option>
+                            <option value="append"${state.scanMode === 'append' ? ' selected' : ''}>卡片 + 扫描元素</option>
+                        </select>
+                    </div>
+
                     <div class="ad-set-row">
                         <span>浮窗大小</span>
                         <input class="ad-num ad-size-num" type="number"
@@ -4344,6 +4392,15 @@
             store.del(KEYS.highlightEnabled);
             store.del(KEYS.highlightDuration);
             store.del(KEYS.exemptSelectors);
+            store.del(KEYS.blockWordWeight);
+            store.del(KEYS.exemptWordWeight);
+            store.del(KEYS.blockElementWeight);
+            store.del(KEYS.exemptElementWeight);
+            store.del(KEYS.presetAdWeight);
+            store.del(KEYS.presetLiveWeight);
+            store.del(KEYS.passThreshold);
+            store.del(KEYS.scanElements);
+            store.del(KEYS.scanMode);
             store.del(KEYS.adBadgeEnabled);
             store.del(KEYS.shopAnchorEnabled);
             store.del(KEYS.shopTextEnabled);
@@ -4378,6 +4435,15 @@
             state.whitelistEnabled = true;
             state.elementEnabled = true;
             state.exemptSelectors = [];
+            state.blockWordWeight = -10;
+            state.exemptWordWeight = 100;
+            state.blockElementWeight = -100;
+            state.exemptElementWeight = 100;
+            state.presetAdWeight = -60;
+            state.presetLiveWeight = -100;
+            state.passThreshold = 0;
+            state.scanElements = [];
+            state.scanMode = 'card';
             state.adsEnabled = true;
             state.blockLive = false;
             state.muteOnSkip = true;
@@ -4820,6 +4886,44 @@
             });
         }
 
+        // 评分权重
+        const weightFields = [
+            ['.ad-w-blockword', 'blockWordWeight', -10000, 0],
+            ['.ad-w-exemptword', 'exemptWordWeight', 0, 10000],
+            ['.ad-w-blockel', 'blockElementWeight', -10000, 0],
+            ['.ad-w-exemptel', 'exemptElementWeight', 0, 10000],
+            ['.ad-w-ad', 'presetAdWeight', -10000, 0],
+            ['.ad-w-live', 'presetLiveWeight', -10000, 0],
+            ['.ad-w-threshold', 'passThreshold', -10000, 10000]
+        ];
+
+        weightFields.forEach(([sel, key, min, max]) => {
+            const input = panelWrap.querySelector(sel);
+            if (!input) return;
+
+            input.addEventListener('change', () => {
+                const v = clampNum(input.value, min, max, state[key]);
+                input.value = v;
+                state[key] = v;
+                store.set(KEYS[key], v);
+                toast('已更新权重：' + key + ' = ' + v);
+                check();
+            });
+        });
+
+        // 扫描模式
+        const scanModeSel = panelWrap.querySelector('.ad-scanmode');
+        if (scanModeSel) {
+            scanModeSel.addEventListener('change', () => {
+                const v = scanModeSel.value;
+                state.scanMode = (v === 'whitelist' || v === 'append') ? v : 'card';
+                store.set(KEYS.scanMode, state.scanMode);
+                const label = scanModeSel.options[scanModeSel.selectedIndex].text;
+                toast('扫描模式：' + label);
+                check();
+            });
+        }
+
         // 豁免不覆盖广告
         const exemptAdsBtn = panelWrap.querySelector('.ad-exemptads');
         if (exemptAdsBtn) {
@@ -4987,6 +5091,7 @@
         renderWhitelist();
         renderElementRules();
         renderExemptElements();
+        renderScanElements();
         renderAdTexts();
         renderLogs();
         updateStat();
@@ -5160,8 +5265,78 @@
         }
     }
 
-    function addExemptElement(el) {
+    // 扫描元素：其内部文字参与检测
+    function addScanElement(el) {
         const rule = buildElementRule(el);
+        if (!rule || !rule.selector) {
+            toast('无法识别该元素');
+            return;
+        }
+
+        const sel = rule.selector;
+        if ((state.scanElements || []).includes(sel)) {
+            toast('该元素已在扫描列表');
+            return;
+        }
+
+        state.scanElements = (state.scanElements || []).concat([sel]).slice(-200);
+        store.set(KEYS.scanElements, state.scanElements);
+
+        // 自动切到「卡片 + 扫描元素」，否则新增的扫描元素不生效
+        if (state.scanMode === 'card') {
+            state.scanMode = 'append';
+            store.set(KEYS.scanMode, 'append');
+        }
+
+        renderScanElements();
+        syncSettingInputs();
+        toast('已加入扫描：' + rule.label + '（扫描模式已切为 卡片+扫描元素）');
+    }
+
+    function renderScanElements() {
+        const box = panelWrap && panelWrap.querySelector('.ad-scan-els');
+        if (!box) return;
+
+        const countEl = panelWrap.querySelector('.ad-scan-count');
+        if (countEl) countEl.textContent = (state.scanElements || []).length;
+
+        box.innerHTML = '';
+        const list = state.scanElements || [];
+
+        if (!list.length) {
+            const empty = document.createElement('div');
+            empty.className = 'ad-empty';
+            empty.textContent = '暂无扫描元素（右键元素 → 扫描此元素）';
+            box.appendChild(empty);
+            return;
+        }
+
+        list.forEach(sel => {
+            const item = document.createElement('div');
+            item.className = 'ad-elem-item';
+
+            const label = document.createElement('span');
+            label.className = 'ad-elem-label';
+            label.textContent = sel;
+            label.title = sel;
+
+            const del = document.createElement('i');
+            del.textContent = '×';
+            del.title = '删除';
+            del.addEventListener('click', () => {
+                state.scanElements = (state.scanElements || []).filter(s => s !== sel);
+                store.set(KEYS.scanElements, state.scanElements);
+                renderScanElements();
+                toast('已移除扫描元素');
+            });
+
+            item.appendChild(label);
+            item.appendChild(del);
+            box.appendChild(item);
+        });
+    }
+
+    function addExemptElement(el) {        const rule = buildElementRule(el);
         if (!rule || !rule.selector) {
             toast('无法识别该元素');
             return;
@@ -5234,6 +5409,7 @@
             <div class="ad-pick-item" data-act="adtext">广告标签屏蔽</div>
             <div class="ad-pick-item" data-act="block">屏蔽此元素</div>
             <div class="ad-pick-item" data-act="exemptEl">豁免此元素（不参与检测）</div>
+            <div class="ad-pick-item" data-act="scanEl">扫描此元素（文字参与检测）</div>
             <div class="ad-pick-item" data-act="cancel">取消</div>
         `;
         pickMenuEl.style.left = Math.min(e.clientX, window.innerWidth - 176) + 'px';
@@ -5252,6 +5428,7 @@
                 else if (act === 'adtext') addKeywordFromElement(target, 'adtext');
                 else if (act === 'block') addElementRule(target);
                 else if (act === 'exemptEl') addExemptElement(target);
+                else if (act === 'scanEl') addScanElement(target);
                 closePickMenu();
             });
         });
@@ -5439,6 +5616,17 @@
                 whitelist: state.whitelist.slice(),
                 elementRules: state.elementRules.slice(),
                 exemptSelectors: (state.exemptSelectors || []).slice(),
+                scanElements: (state.scanElements || []).slice(),
+                scoreWeights: {
+                    blockWord: state.blockWordWeight,
+                    exemptWord: state.exemptWordWeight,
+                    blockElement: state.blockElementWeight,
+                    exemptElement: state.exemptElementWeight,
+                    presetAd: state.presetAdWeight,
+                    presetLive: state.presetLiveWeight,
+                    threshold: state.passThreshold
+                },
+                scanMode: state.scanMode,
                 adTexts: state.adTexts.slice(),
                 adTextLimit: state.adTextLimit,
                 whitelistLimit: state.whitelistLimit,
@@ -5545,6 +5733,33 @@
                 .slice(-500);
             store.set(KEYS.exemptSelectors, state.exemptSelectors);
         }
+        if (Array.isArray(d.scanElements)) {
+            state.scanElements = d.scanElements
+                .filter(v => typeof v === 'string' && v.trim())
+                .map(v => v.trim())
+                .slice(-200);
+            store.set(KEYS.scanElements, state.scanElements);
+        }
+        if (d.scanMode === 'card' || d.scanMode === 'whitelist' || d.scanMode === 'append') {
+            state.scanMode = d.scanMode;
+            store.set(KEYS.scanMode, state.scanMode);
+        }
+        if (d.scoreWeights && typeof d.scoreWeights === 'object') {
+            const w = d.scoreWeights;
+            const apply = (key, storeKey, min, max) => {
+                if (typeof w[key] === 'number') {
+                    state[storeKey] = clampNum(w[key], min, max, state[storeKey]);
+                    store.set(KEYS[storeKey], state[storeKey]);
+                }
+            };
+            apply('blockWord', 'blockWordWeight', -10000, 0);
+            apply('exemptWord', 'exemptWordWeight', 0, 10000);
+            apply('blockElement', 'blockElementWeight', -10000, 0);
+            apply('exemptElement', 'exemptElementWeight', 0, 10000);
+            apply('presetAd', 'presetAdWeight', -10000, 0);
+            apply('presetLive', 'presetLiveWeight', -10000, 0);
+            apply('threshold', 'passThreshold', -10000, 10000);
+        }
         if (typeof d.adTextLimit === 'number') {
             state.adTextLimit = clampNum(d.adTextLimit, 1, 1000000, state.adTextLimit);
             store.set(KEYS.adTextLimit, state.adTextLimit);
@@ -5636,6 +5851,16 @@
         set('.ad-maxper-num', state.maxPerMinute);
         set('.ad-autohide-delay', state.autoHideDelay);
         set('.ad-mutedur-num', state.muteDuration);
+
+        // 评分权重与扫描模式
+        set('.ad-w-blockword', state.blockWordWeight);
+        set('.ad-w-exemptword', state.exemptWordWeight);
+        set('.ad-w-blockel', state.blockElementWeight);
+        set('.ad-w-exemptel', state.exemptElementWeight);
+        set('.ad-w-ad', state.presetAdWeight);
+        set('.ad-w-live', state.presetLiveWeight);
+        set('.ad-w-threshold', state.passThreshold);
+        set('.ad-scanmode', state.scanMode);
         set('.ad-toastdur-num', state.toastDuration);
         set('.ad-toastmax-num', state.toastMax);
         set('.ad-hl-duration', state.highlightDuration);
@@ -6390,6 +6615,28 @@
             },
             elementRules: state.elementRules.map(r => r.label || r.selector || r.text),
             exemptSelectors: (state.exemptSelectors || []).slice(),
+            scanElements: (state.scanElements || []).slice(),
+            scoreWeights: {
+                blockWord: state.blockWordWeight,
+                exemptWord: state.exemptWordWeight,
+                blockElement: state.blockElementWeight,
+                exemptElement: state.exemptElementWeight,
+                presetAd: state.presetAdWeight,
+                presetLive: state.presetLiveWeight,
+                threshold: state.passThreshold
+            },
+            scanMode: state.scanMode,
+            lastScore: (function () {
+                try {
+                    const r = evaluatePage();
+                    return {
+                        score: r.score,
+                        hits: r.hits.map(h => ({ kind: h.kind, text: h.text, delta: h.delta }))
+                    };
+                } catch (e) {
+                    return null;
+                }
+            })(),
             whitelist: state.whitelist.slice(),
             adTexts: state.adTexts.slice(),
             settings: {
