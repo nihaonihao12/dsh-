@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.19.3
+// @version      7.20.0
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.19.3 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.20.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1621,6 +1621,21 @@
         if (descText) text += ' ' + descText;
         if (nickText) text += ' ' + nickText;
 
+        // 当前卡片专属文本：用来标注命中是不是来自相邻预加载卡片。
+        // 整页扫描会把左右相邻卡片的文字一起算进来，导致同一条视频
+        // 在切换前后检测结果不一致。
+        let cardText = '';
+        try {
+            const cardEl = getCurrentCard();
+            if (cardEl) {
+                cardText = getVisibleText(cardEl);
+                if (descText) cardText += ' ' + descText;
+                if (nickText) cardText += ' ' + nickText;
+            }
+        } catch (e) { /* ignore */ }
+
+        const fromCard = (word) => !cardText || cardText.includes(word);
+
         const compact = text.replace(/\s+/g, '');
 
         // 豁免
@@ -1630,6 +1645,7 @@
                 let where = '';
                 if (descText && descText.includes(wl)) where = '（标题）';
                 else if (nickText && nickText.includes(wl)) where = '（作者名）';
+                if (!fromCard(wl)) where += '（相邻卡片）';
 
                 const note = (state.exemptBloggerAds && wl.charAt(0) === '@')
                     ? '（博主豁免：广告也放行）'
@@ -1674,6 +1690,7 @@
                 let where = '';
                 if (descText && descText.includes(kw)) where = '（标题）';
                 else if (nickText && nickText.includes(kw)) where = '（作者名）';
+                if (!fromCard(kw)) where += '（相邻卡片）';
                 items.push('屏蔽标签：' + kw + where);
             }
         }
