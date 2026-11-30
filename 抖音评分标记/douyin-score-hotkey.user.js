@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分标记（快捷键）
 // @namespace    dsh.local.douyin.scorehotkey
-// @version      9.2.0
+// @version      9.2.1
 // @description  评分制过滤 + 快捷键标注：按 Z 喜欢 / R 讨厌即自动调整命中标签权重，并抓取话题标签入词库；空格暂停跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分标记脚本 v9.2.0 —— 完整免责声明
+ * 抖音评分标记脚本 v9.2.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -6802,6 +6802,31 @@
     /* ---------- 快捷键标注：Z 喜欢 / R 讨厌 / 空格 暂停跳过 ---------- */
     let skipPaused = false;
 
+    // 当前卡片是否已点赞（data-e2e-state 区分 is-digged / no-digged）
+    function isLikedNow() {
+        try {
+            const card = getCurrentCard();
+            if (!card) return false;
+
+            const diggInCard = card.querySelector('[data-e2e="video-player-digg"]');
+            if (diggInCard) {
+                return diggInCard.getAttribute('data-e2e-state') === 'video-player-is-digged';
+            }
+
+            // 卡片内没有时，退回取视口内可见的那个
+            const all = Array.from(document.querySelectorAll('[data-e2e="video-player-digg"]'));
+            const visible = all.filter(el => {
+                const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0;
+            });
+            if (!visible.length) return false;
+
+            return visible[visible.length - 1].getAttribute('data-e2e-state') === 'video-player-is-digged';
+        } catch (e) {
+            return false;
+        }
+    }
+
     // 从当前视频描述里抓话题标签
     function captureTopicTags() {
         try {
@@ -6816,9 +6841,21 @@
             const re = /#([^\s#]{1,30})/g;
             let m;
 
+            // 排除 UI 按钮文字
+            const STOP = ['展开', '收起', '复制', '分享', '举报', '更多', '详情', '全文'];
+
             while ((m = re.exec(text)) !== null && tags.length < 15) {
-                const t = (m[1] || '').trim();
-                if (t && !tags.includes(t)) tags.push(t);
+                let t = (m[1] || '').trim();
+                if (!t) continue;
+
+                // 去掉尾部粘连的按钮文字，如「原神展开」→「原神」
+                for (const s of STOP) {
+                    if (t.endsWith(s) && t.length > s.length) t = t.slice(0, -s.length);
+                }
+
+                t = t.trim();
+                if (!t || STOP.includes(t)) continue;
+                if (!tags.includes(t)) tags.push(t);
             }
             return tags;
         } catch (e) {
@@ -6840,40 +6877,56 @@
 
     // 喜欢 / 讨厌：调整命中词评分，并自动收录话题标签
     function markVideo(mode) {
+        // mode: like / unlike / dislike
         const isLike = mode === 'like';
+        const isUnlike = mode === 'unlike';
         const sign = isLike ? 1 : -1;
         const step = Math.abs(isLike ? state.likeDelta : state.dislikeDelta);
-        const vid = getCurrentVid();
 
-        const r = (function () {
-            try { return evaluatePage(); } catch (e) { return { hits: [] }; }
-        })();
+        // 冻结当前卡片，避免 R 键切换后读到新卡片的文字
+        const card = getCurrentCard();
+        if (!card) {
+            toast('未找到当前卡片');
+            return;
+        }
 
-        // 1) 调整当前视频命中的关键词评分
+        const vid = card.getAttribute('data-e2e-vid') || getCurrentVid();
+
+        // 只取这张卡片自己的文本，不用整页
+        let text = '';
+        try {
+            text = getVisibleText(card);
+            const desc = card.querySelector('[data-e2e="video-desc"]');
+            if (desc) text += ' ' + (desc.textContent || '');
+            const nick = card.querySelector('[data-e2e="feed-video-nickname"]');
+            if (nick) text += ' ' + (nick.textContent || '');
+        } catch (e) { /* ignore */ }
+
+        // 1) 调整这张卡片命中的关键词评分
         const changed = [];
         const seen = new Set();
 
-        (r.hits || []).forEach(h => {
-            if (h.kind !== 'block' && h.kind !== 'exempt') return;
-            if (seen.has(h.text)) return;
-            seen.add(h.text);
+        (state.keywords || []).concat(state.whitelist || []).forEach(w => {
+            if (!w) return;
+            const low = w.toLowerCase();
+            if (seen.has(low)) return;
+            seen.add(low);
 
-            const cur = (typeof state.keywordScores[h.text] === 'number')
-                ? state.keywordScores[h.text]
-                : h.delta;
+            if (!text.includes(w)) return;
 
+            const cur = getWordScore(w);
             const next = Math.max(-10000, Math.min(10000, cur + sign * step));
             if (next === cur) return;
 
-            state.keywordScores[h.text] = next;
-            changed.push(h.text + ' ' + cur + '→' + next);
+            state.keywordScores[w] = next;
+            changed.push(w + ' ' + cur + '→' + next);
         });
 
         if (changed.length) store.set(KEYS.keywordScores, state.keywordScores);
 
-        // 2) 自动收录视频话题标签（低权重）
+        // 2) 自动收录视频话题标签（取消喜欢时不做收录）
         const tagged = [];
-        if (state.autoCapture) {
+        if (state.autoCapture && !isUnlike) {
             captureTopicTags().forEach(tag => {
                 const base = isLike ? state.captureExemptScore : state.captureBlockScore;
 
@@ -6882,7 +6935,9 @@
                 }
 
                 const cur = (typeof state.keywordScores[tag] === 'number') ? state.keywordScores[tag] : null;
-                state.keywordScores[tag] = (cur === null) ? base : Math.max(-10000, Math.min(10000, cur + sign * Math.abs(base)));
+                state.keywordScores[tag] = (cur === null)
+                    ? base
+                    : Math.max(-10000, Math.min(10000, cur + sign * Math.abs(base)));
                 tagged.push(tag);
             });
 
@@ -6898,7 +6953,8 @@
         if (changed.length) parts.push('调整 ' + changed.length + ' 词');
         if (tagged.length) parts.push('收录 ' + tagged.length + ' 标签');
 
-        const msg = (isLike ? '喜欢' : '讨厌') + (parts.length ? ' · ' + parts.join(' · ') : '');
+        const label = isLike ? '喜欢' : (isUnlike ? '取消喜欢' : '讨厌');
+        const msg = label + (parts.length ? ' · ' + parts.join(' · ') : '');
         toast(msg);
         log('[快捷键] ' + mode + ' | vid=' + vid + ' | ' + msg);
     }
@@ -6923,8 +6979,15 @@
 
             if (e.altKey) return;   // Alt 组合键不参与
 
-            if (key === 'z') markVideo('like');
-            else if (key === 'r') markVideo('dislike');
+            if (key === 'z') {
+                // 抖音的 Z 是点赞开关：等状态翻转后再判断是喜欢还是取消
+                setTimeout(() => {
+                    markVideo(isLikedNow() ? 'like' : 'unlike');
+                }, 160);
+            } else if (key === 'r') {
+                // 讨厌会立刻切走视频，必须同步取当前卡片
+                markVideo('dislike');
+            }
         }, true);
 
         // 松手 Alt 也跟着恢复，避免长按重复触发
