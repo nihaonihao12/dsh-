@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分过滤
 // @namespace    dsh.local.douyin.scorefilter
-// @version      8.3.1
+// @version      8.3.2
 // @description  评分制过滤：屏蔽词扣分、豁免词加分，元素与预制检测计分，页面总分小于 0 自动跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分过滤脚本 v8.3.1 —— 完整免责声明
+ * 抖音评分过滤脚本 v8.3.2 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -3158,6 +3158,40 @@
         .ad-num::-webkit-outer-spin-button,
         .ad-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         .ad-range { flex: 1; min-width: 60px; }
+
+        .ad-select {
+            flex: 0 1 auto;
+            min-width: 0;
+            max-width: 150px;
+            padding: 4px 6px;
+            border-radius: 6px;
+            border: 1px solid rgba(255,255,255,.1);
+            background: rgba(255,255,255,.05);
+            color: #e8e8ec;
+            font: 12px system-ui, sans-serif;
+            outline: none;
+            cursor: pointer;
+        }
+        .ad-select:hover { background: rgba(255,255,255,.1); }
+
+        .ad-set-actions {
+            display: flex;
+            gap: 8px;
+            padding: 12px 10px 6px;
+        }
+        .ad-set-actions button {
+            flex: 1;
+            padding: 7px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255,255,255,.12);
+            background: rgba(255,255,255,.06);
+            color: #d8d8e0;
+            font: 11px system-ui, sans-serif;
+            cursor: pointer;
+        }
+        .ad-set-actions button:hover { background: rgba(255,255,255,.13); color: #fff; }
+        .ad-set-actions .ad-export { border-color: rgba(96,165,250,.4); color: #93c5fd; }
+        .ad-set-actions .ad-import { border-color: rgba(74,222,128,.4); color: #86efac; }
         .ad-reset {
             margin-top: 2px;
             padding: 7px 0;
@@ -4191,6 +4225,11 @@
                                min="1" max="1000000" step="10" value="${state.whitelistLimit}">
                         <span>个</span>
                         <em class="ad-hint">建议 20–60（1–100万）</em>
+                    </div>
+
+                    <div class="ad-set-actions">
+                        <button class="ad-export" type="button">导出配置</button>
+                        <button class="ad-import" type="button">导入配置</button>
                     </div>
                 </div>
 
@@ -5723,8 +5762,7 @@
             state.scanMode = d.scanMode;
             store.set(KEYS.scanMode, state.scanMode);
         }
-        if (d.scoreWeights && typeof d.scoreWeights === 'object') {
-            const w = d.scoreWeights;
+        if (d.scoreWeights && typeof d.scoreWeights === 'object') {            const w = d.scoreWeights;
             const apply = (key, storeKey, min, max) => {
                 if (typeof w[key] === 'number') {
                     state[storeKey] = clampNum(w[key], min, max, state[storeKey]);
@@ -5738,6 +5776,25 @@
             apply('presetAd', 'presetAdWeight', -10000, 0);
             apply('presetLive', 'presetLiveWeight', -10000, 0);
             apply('threshold', 'passThreshold', -10000, 10000);
+        }
+        // 单词级权重（可选）：{ "老师": -30 }
+        if (d.blockWordWeights && typeof d.blockWordWeights === 'object' && !Array.isArray(d.blockWordWeights)) {
+            const m = {};
+            Object.keys(d.blockWordWeights).forEach(k => {
+                const v = d.blockWordWeights[k];
+                if (typeof v === 'number' && isFinite(v)) m[k] = Math.min(0, v);
+            });
+            state.blockWordWeights = m;
+            store.set(KEYS.blockWordWeights, m);
+        }
+        if (d.exemptWordWeights && typeof d.exemptWordWeights === 'object' && !Array.isArray(d.exemptWordWeights)) {
+            const m = {};
+            Object.keys(d.exemptWordWeights).forEach(k => {
+                const v = d.exemptWordWeights[k];
+                if (typeof v === 'number' && isFinite(v)) m[k] = Math.max(0, v);
+            });
+            state.exemptWordWeights = m;
+            store.set(KEYS.exemptWordWeights, m);
         }
         if (typeof d.adTextLimit === 'number') {
             state.adTextLimit = clampNum(d.adTextLimit, 1, 1000000, state.adTextLimit);
