@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分过滤
 // @namespace    dsh.local.douyin.scorefilter
-// @version      8.1.1
+// @version      8.2.0
 // @description  评分制过滤：屏蔽词扣分、豁免词加分，元素与预制检测计分，页面总分小于 0 自动跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分过滤脚本 v8.1.1 —— 完整免责声明
+ * 抖音评分过滤脚本 v8.2.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -849,6 +849,15 @@
 
         const card = document.createElement('div');
         card.className = 'ad-toast-card';
+
+        // 最左侧显示总分
+        if (typeof info.score === 'number') {
+            const scoreEl = document.createElement('span');
+            scoreEl.className = 'ad-toast-score' + (info.score > 0 ? ' positive' : '');
+            scoreEl.textContent = info.score > 0 ? '+' + info.score : String(info.score);
+            scoreEl.title = '页面总分（低于阈值 ' + state.passThreshold + ' 时跳过）';
+            card.appendChild(scoreEl);
+        }
 
         const makeWord = (text, kind) => {
             const el = document.createElement('span');
@@ -3459,6 +3468,16 @@
         .ad-toast-bl:hover { text-decoration: underline; }
         .ad-toast-sep { color: #55555f; }
         .ad-toast-div { color: #8b8b96; margin: 0 1px; }
+        .ad-toast-score {
+            font-size: 12px;
+            font-weight: 700;
+            line-height: 1;
+            color: #f87171;
+            margin-right: 6px;
+            padding-right: 7px;
+            border-right: 1px solid rgba(255,255,255,.16);
+        }
+        .ad-toast-score.positive { color: #4ade80; }
         .ad-toast-ad {
             font-style: normal;
             font-size: 9px;
@@ -6873,7 +6892,13 @@
             blocks.push(it);
         });
 
-        showSkipToastCard({ exempts, blocks, detail: summary });
+        // 检测时也把评分算出来放在最左侧
+        let inspectScore = 0;
+        try {
+            inspectScore = evaluatePage().score;
+        } catch (e) { /* ignore */ }
+
+        showSkipToastCard({ exempts, blocks, detail: summary, score: inspectScore });
 
         // 页面上闪烁命中的词：四种颜色区分来源
         if (state.highlightEnabled) {
