@@ -1,7 +1,7 @@
-// ==UserScript==
+﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.16.0
+// @version      7.18.0
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.16.0 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.18.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -288,9 +288,13 @@
         showSkipToast: 'adskip.v2.showSkipToast',
         muteOnSkip: 'adskip.v2.muteOnSkip',
         muteDuration: 'adskip.v2.muteDuration',
+        toastDuration: 'adskip.v2.toastDuration',
+        toastMax: 'adskip.v2.toastMax',
         tagHits: 'adskip.v2.tagHits',
         exemptNotOverrideAds: 'adskip.v2.exemptNotOverrideAds',
         exemptBloggerAds: 'adskip.v2.exemptBloggerAds',
+        superExemptEnabled: 'adskip.v2.superExemptEnabled',
+        superWhitelist: 'adskip.v2.superWhitelist',
         autoHideEnabled: 'adskip.v2.autoHideEnabled',
         autoHideDelay: 'adskip.v2.autoHideDelay',
         maxPerMinute: 'adskip.v2.maxPerMinute',
@@ -378,9 +382,19 @@
         muteOnSkip: store.get(KEYS.muteOnSkip, true),
         // 跳转后保持静音的时长（毫秒），用户可自行调大
         muteDuration: clampNum(store.get(KEYS.muteDuration, 650), 0, 5000, 650),
+        // 跳过原因浮窗：停留时长与同时展示数量
+        toastDuration: clampNum(store.get(KEYS.toastDuration, 5000), 1000, 20000, 5000),
+        toastMax: clampNum(store.get(KEYS.toastMax, 3), 1, 8, 3),
         exemptNotOverrideAds: store.get(KEYS.exemptNotOverrideAds, false),
         // 博主豁免词（@ 开头）不覆盖广告：只放行普通视频，博主的带货广告仍然跳过
         exemptBloggerAds: store.get(KEYS.exemptBloggerAds, false),
+        // 超级豁免：被标记的豁免词连广告也放行，优先级高于「豁免不覆盖广告」
+        superExemptEnabled: store.get(KEYS.superExemptEnabled, true),
+        superWhitelist: (function () {
+            const raw = store.get(KEYS.superWhitelist, []);
+            if (!Array.isArray(raw)) return [];
+            return raw.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim());
+        })(),
         // 无操作自动隐藏：面板与子窗口闲置一段时间后自动收起
         autoHideEnabled: store.get(KEYS.autoHideEnabled, true),
         autoHideDelay: clampNum(store.get(KEYS.autoHideDelay, 10000), 2000, 600000, 10000),
@@ -506,7 +520,7 @@
         const sorted = kws.slice().sort((a, b) => b.length - a.length);
 
         try {
-            keywordRegex = new RegExp(sorted.map(escapeRegExp).join('|'), 'i');
+            keywordRegex = new RegExp(sorted.map(escapeRegExp).join('|'), 'gi');
         } catch (e) {
             keywordRegex = null;
         }
@@ -514,8 +528,27 @@
 
     function matchKeyword(text) {
         if (!keywordRegex || !text) return null;
-        const m = text.match(keywordRegex);
+        keywordRegex.lastIndex = 0;
+        const m = keywordRegex.exec(text);
+        keywordRegex.lastIndex = 0;
         return m ? m[0] : null;
+    }
+
+    // 收集一段文本里命中的全部词（用于浮窗列出多个原因）
+    function collectHits(re, text) {
+        const hits = [];
+        if (!re || !text) return hits;
+
+        re.lastIndex = 0;
+        let m;
+        let guard = 0;
+        while ((m = re.exec(text)) !== null && guard++ < 500) {
+            const w = m[0];
+            if (w && !hits.some(h => h.toLowerCase() === w.toLowerCase())) hits.push(w);
+            if (m.index === re.lastIndex) re.lastIndex++;
+        }
+        re.lastIndex = 0;
+        return hits;
     }
 
     /* ---------- 豁免词匹配器：命中则完全不做跳过 ---------- */
@@ -529,7 +562,7 @@
         }
         const sorted = kws.slice().sort((a, b) => b.length - a.length);
         try {
-            whitelistRegex = new RegExp(sorted.map(escapeRegExp).join('|'), 'i');
+            whitelistRegex = new RegExp(sorted.map(escapeRegExp).join('|'), 'gi');
         } catch (e) {
             whitelistRegex = null;
         }
@@ -537,7 +570,9 @@
 
     function matchWhitelist(text) {
         if (!whitelistRegex || !text) return null;
-        const m = text.match(whitelistRegex);
+        whitelistRegex.lastIndex = 0;
+        const m = whitelistRegex.exec(text);
+        whitelistRegex.lastIndex = 0;
         return m ? m[0] : null;
     }
 
@@ -552,7 +587,7 @@
         }
         const sorted = kws.slice().sort((a, b) => b.length - a.length);
         try {
-            adTextRegex = new RegExp(sorted.map(escapeRegExp).join('|'), 'i');
+            adTextRegex = new RegExp(sorted.map(escapeRegExp).join('|'), 'gi');
         } catch (e) {
             adTextRegex = null;
         }
@@ -560,7 +595,9 @@
 
     function matchAdText(text) {
         if (!adTextRegex || !text) return null;
-        const m = text.match(adTextRegex);
+        adTextRegex.lastIndex = 0;
+        const m = adTextRegex.exec(text);
+        adTextRegex.lastIndex = 0;
         return m ? m[0] : null;
     }
 
@@ -590,6 +627,109 @@
      * ============================================================ */
     let toastEl = null;
     let toastTimer = null;
+
+    /* ---------- 跳过原因浮窗（可堆叠，可点击跳转） ---------- */
+    let toastStackEl = null;
+
+    function ensureToastStack() {
+        if (toastStackEl && toastStackEl.isConnected) return toastStackEl;
+        if (!document.body) return null;
+        toastStackEl = document.createElement('div');
+        toastStackEl.id = 'adskip-toasts';
+        document.body.appendChild(toastStackEl);
+        return toastStackEl;
+    }
+
+    // 点击浮窗里的词 → 打开对应标签页并定位
+    function jumpFromToast(kind, text) {
+        const kw = extractTagFromReason(text) || String(text || '').trim();
+        if (!kw) return;
+
+        if (kind === 'exempt') {
+            switchTab('whitelist');
+            setTimeout(() => locateTag('ad-wl-tags', kw), 180);
+            return;
+        }
+
+        // 屏蔽原因：区分关键词与广告文字
+        const isAdText = state.adTexts.some(k => k.toLowerCase() === kw.toLowerCase());
+        if (isAdText) {
+            switchTab('ads');
+            setTimeout(() => locateTag('ad-adtext-tags', kw), 180);
+        } else {
+            switchTab('tags');
+            setTimeout(() => locateTag('ad-tags', kw), 180);
+        }
+    }
+
+    // 格式：豁免1 | 豁免2 // 屏蔽1 | 屏蔽2
+    function showSkipToastCard(info) {
+        const box = ensureToastStack();
+        if (!box || !info) return;
+
+        const exempts = Array.isArray(info.exempts) ? info.exempts.slice() : [];
+        const blocks = Array.isArray(info.blocks) ? info.blocks.slice() : [];
+
+        const card = document.createElement('div');
+        card.className = 'ad-toast-card';
+
+        const makeWord = (text, kind) => {
+            const el = document.createElement('span');
+            el.className = kind === 'exempt' ? 'ad-toast-ex' : 'ad-toast-bl';
+            el.textContent = text;
+            el.title = '点击跳转到对应标签';
+            el.addEventListener('click', (e) => {
+                e.stopPropagation();
+                jumpFromToast(kind, text);
+            });
+            return el;
+        };
+
+        const makeSep = () => {
+            const el = document.createElement('span');
+            el.className = 'ad-toast-sep';
+            el.textContent = '|';
+            return el;
+        };
+
+        exempts.forEach((t, i) => {
+            if (i) card.appendChild(makeSep());
+            card.appendChild(makeWord(t, 'exempt'));
+        });
+
+        if (exempts.length && blocks.length) {
+            const div = document.createElement('span');
+            div.className = 'ad-toast-div';
+            div.textContent = '//';
+            card.appendChild(div);
+        }
+
+        blocks.forEach((t, i) => {
+            if (i) card.appendChild(makeSep());
+            card.appendChild(makeWord(t, 'block'));
+        });
+
+        // 兜底：没有结构化原因时显示原始描述
+        if (!exempts.length && !blocks.length) {
+            const el = document.createElement('span');
+            el.textContent = info.detail || '已跳过';
+            card.appendChild(el);
+        }
+
+        box.appendChild(card);
+
+        // 数量上限：移除最旧的一条
+        const max = clampNum(state.toastMax, 1, 8, 3);
+        while (box.children.length > max) {
+            box.removeChild(box.firstChild);
+        }
+
+        const dur = clampNum(state.toastDuration, 1000, 20000, 5000);
+        setTimeout(() => {
+            card.classList.add('out');
+            setTimeout(() => card.remove(), 240);
+        }, dur);
+    }
 
     function toast(msg) {
         if (!document.body) return;
@@ -1298,10 +1438,10 @@
         if (!text) return null;
 
         if (state.keywordEnabled) {
-            const kw = matchKeyword(text);
-            if (kw) {
-                noteTagHit(kw);
-                return { type: 'keyword', detail: '标签：' + kw };
+            const hits = collectHits(keywordRegex, text);
+            if (hits.length) {
+                hits.forEach(k => noteTagHit(k));
+                return { type: 'keyword', detail: '标签：' + hits[0], blocks: hits };
             }
         }
 
@@ -1354,46 +1494,50 @@
         } catch (e) { /* ignore */ }
 
         // 广告文字：优先级等同于内置广告判定
-        const adTextHit = state.adTextEnabled ? matchAdText(text) : null;
+        const adTextHits = state.adTextEnabled ? collectHits(adTextRegex, text) : [];
+        const adTextHit = adTextHits[0] || null;
         if (adTextHit) noteTagHit(adTextHit);
 
         // 豁免关键词优先级最高：命中就不再跳过。
         // 但开启「豁免不覆盖广告」后，内置广告判定与广告文字优先，豁免不再放行。
         // 「豁免博主广告」开启时，只有 @ 开头的豁免词不覆盖广告，普通豁免词照常生效。
         // 豁免标签开关关闭时，整段豁免判定直接跳过。
-        const exempt = state.whitelistEnabled ? matchWhitelist(text) : null;
+        const exemptHits = state.whitelistEnabled ? collectHits(whitelistRegex, text) : [];
+        const exempt = exemptHits[0] || null;
         if (exempt) noteTagHit(exempt);
 
         if (exempt) {
             const bloggerExempt = state.exemptBloggerAds && exempt.charAt(0) === '@';
+            // 超级豁免：优先级最高，连广告也放行，不受「豁免不覆盖广告」影响
+            const isSuper = state.superExemptEnabled && isSuperWhitelist(exempt);
 
             // 默认豁免优先（放行）。「豁免不覆盖广告」全局开启时广告优先，
             // 但命中 @ 博主词且开启「豁免博主广告」时例外：博主的广告也放行。
-            const adOverride = state.exemptNotOverrideAds && !bloggerExempt;
+            const adOverride = !isSuper && state.exemptNotOverrideAds && !bloggerExempt;
 
             if (adOverride) {
                 // 屏蔽直播同属广告级优先级
                 if (state.blockLive && isLiveCard()) {
-                    return { type: 'live', detail: '直播（豁免不覆盖）' };
+                    return { type: 'live', detail: '直播（豁免不覆盖）', exempts: exemptHits, blocks: ['直播'] };
                 }
                 if (state.adsEnabled) {
                     const builtin = detectBuiltinAd(scope, text);
-                    if (builtin) return { type: builtin.type, detail: builtin.detail + '（豁免不覆盖）' };
-                    if (adTextHit) return { type: 'adtext', detail: '广告文字：' + adTextHit + '（豁免不覆盖）' };
+                    if (builtin) return { type: builtin.type, detail: builtin.detail + '（豁免不覆盖）', exempts: exemptHits, blocks: [builtin.detail] };
+                    if (adTextHit) return { type: 'adtext', detail: '广告文字：' + adTextHit + '（豁免不覆盖）', exempts: exemptHits, blocks: adTextHits };
                 }
             }
-            return { type: 'exempt', detail: '豁免：' + exempt };
+            return { type: 'exempt', detail: '豁免：' + exempt + (isSuper ? '（超级 ★）' : ''), exempts: exemptHits };
         }
 
         // 1) 用户自定义的元素规则（受「元素屏蔽」开关控制）
         if (state.elementEnabled) {
             const elemRule = detectElementRule(scope);
-            if (elemRule) return { type: 'element', detail: '元素：' + elemRule.label };
+            if (elemRule) return { type: 'element', detail: '元素：' + elemRule.label, blocks: [elemRule.label] };
         }
 
         // 2) 广告级判定：屏蔽直播 → 内置广告 → 广告文字
         if (state.blockLive && isLiveCard()) {
-            return { type: 'live', detail: '直播' };
+            return { type: 'live', detail: '直播', blocks: ['直播'] };
         }
 
         if (state.adsEnabled) {
@@ -1559,6 +1703,48 @@
         if (kind === 'adtext') return 'ads';
         if (kind === 'element') return 'elements';
         return '';
+    }
+
+    // 超级豁免：这些词命中时连广告也放行
+    function isSuperWhitelist(kw) {
+        if (!kw) return false;
+        const k = String(kw).trim().toLowerCase();
+        if (!k) return false;
+        return (state.superWhitelist || []).some(w => String(w).toLowerCase() === k);
+    }
+
+    function setSuperWhitelist(kw, on) {
+        const key = String(kw || '').trim();
+        if (!key) return;
+
+        const k = key.toLowerCase();
+        const list = (state.superWhitelist || []).filter(w => String(w).toLowerCase() !== k);
+        if (on) list.push(key);
+
+        state.superWhitelist = list;
+        store.set(KEYS.superWhitelist, list);
+    }
+
+    function toggleSuperTag(kw) {
+        if (!state.superExemptEnabled) {
+            toast('超级豁免功能已关闭（设置页可开启）');
+            return;
+        }
+
+        const on = !isSuperWhitelist(kw);
+        setSuperWhitelist(kw, on);
+        renderWhitelist();
+        toast((on ? '升级为超级豁免 ★：' : '降级为普通豁免：') + kw);
+    }
+
+    // 启动时清掉已不存在的超级豁免词
+    function pruneSuperWhitelist() {
+        const alive = new Set(state.whitelist.map(k => String(k).toLowerCase()));
+        const next = (state.superWhitelist || []).filter(w => alive.has(String(w).toLowerCase()));
+        if (next.length !== (state.superWhitelist || []).length) {
+            state.superWhitelist = next;
+            store.set(KEYS.superWhitelist, next);
+        }
     }
 
     // 从日志的 reason 里取出具体标签名，如「标签：原神」→「原神」
@@ -1915,7 +2101,7 @@
             updateStat();
             log('跳过成功 | 累计: ' + totalSkipped + ' | index: ' + beforeIndex + '→' + afterIndex + ' | 方向: ' + dirText);
             addReadable('跳过', info.detail, vid, info.type);
-            if (state.showSkipToast) toast('跳过 · ' + info.detail);
+            if (state.showSkipToast) showSkipToastCard(info);
         } else if (movedAway && !directionOk) {
             // 跳过去了但方向反了：只记录，不锁死
             runtime.lastSkipResult = '方向跳反（' + beforeIndex + '→' + afterIndex + '）';
@@ -2529,6 +2715,19 @@
             margin-left: 1px;
         }
 
+        .ad-tag.super {
+            border-color: rgba(250,204,21,.55);
+            background: rgba(250,204,21,.14);
+            color: #fde68a;
+        }
+        .ad-tag.super::before {
+            content: '★';
+            font-size: 9px;
+            line-height: 1;
+            margin-right: 1px;
+            color: #facc15;
+        }
+
         .ad-tags {
             display: flex;
             flex-direction: column;
@@ -2928,6 +3127,44 @@
             background: rgba(239,68,68,.14);
             color: #fca5a5;
         }
+
+        #adskip-toasts {
+            position: fixed;
+            left: 50%;
+            bottom: 92px;
+            transform: translateX(-50%);
+            z-index: 2147483647;
+            display: flex;
+            flex-direction: column-reverse;
+            align-items: center;
+            gap: 6px;
+            pointer-events: none;
+        }
+        .ad-toast-card {
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 5px;
+            max-width: min(72vw, 620px);
+            padding: 7px 12px;
+            border-radius: 10px;
+            background: rgba(18,18,20,.94);
+            border: 1px solid rgba(255,255,255,.12);
+            box-shadow: 0 6px 22px rgba(0,0,0,.5);
+            font: 11px/1.5 system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+            color: #e9e9ee;
+            animation: adToastIn .18s ease;
+            transition: opacity .22s ease, transform .22s ease;
+        }
+        .ad-toast-card.out { opacity: 0; transform: translateY(-6px); }
+        .ad-toast-ex { color: #4ade80; cursor: pointer; }
+        .ad-toast-ex:hover { text-decoration: underline; }
+        .ad-toast-bl { color: #f87171; cursor: pointer; }
+        .ad-toast-bl:hover { text-decoration: underline; }
+        .ad-toast-sep { color: #55555f; }
+        .ad-toast-div { color: #8b8b96; margin: 0 1px; }
+        @keyframes adToastIn { from { opacity: 0; transform: translateY(8px); } }
 
         #adskip-toast {
             position: fixed;
@@ -3454,6 +3691,20 @@
                         <span>ms</span>
                         <em class="ad-hint">建议 500–1500（0–5s）</em>
                     </div>
+                    <div class="ad-set-row">
+                        <span>浮窗时长</span>
+                        <input class="ad-num ad-toastdur-num" type="number"
+                               min="1000" max="20000" step="500" value="${state.toastDuration}">
+                        <span>ms</span>
+                        <em class="ad-hint">1000–20000</em>
+                    </div>
+                    <div class="ad-set-row">
+                        <span>浮窗数量</span>
+                        <input class="ad-num ad-toastmax-num" type="number"
+                               min="1" max="8" step="1" value="${state.toastMax}">
+                        <span>个</span>
+                        <em class="ad-hint">1–8，超出时最旧的先消失</em>
+                    </div>
                     <div class="ad-toggle-row">
                         <span class="ad-toggle-label">豁免不覆盖广告<span>命中豁免词时，明确广告仍然跳过</span></span>
                         <button class="ad-mini-switch ad-exemptads" type="button" role="switch"><i></i></button>
@@ -3461,6 +3712,10 @@
                     <div class="ad-toggle-row">
                         <span class="ad-toggle-label">豁免博主广告<span>打开后 @ 开头的豁免词会豁免广告（允许看博主广告 / 避免误伤）</span></span>
                         <button class="ad-mini-switch ad-exemptblog" type="button" role="switch"><i></i></button>
+                    </div>
+                    <div class="ad-toggle-row">
+                        <span class="ad-toggle-label">超级豁免<span>带 ★ 的豁免词连广告也放行；双击豁免标签或重复添加可升级</span></span>
+                        <button class="ad-mini-switch ad-superexempt" type="button" role="switch"><i></i></button>
                     </div>
                     <div class="ad-toggle-row">
                         <span class="ad-toggle-label">无操作自动隐藏<span>面板和子窗口闲置一段时间后自动收起</span></span>
@@ -3602,9 +3857,18 @@
             const raw = wlInput.value.trim();
             if (!raw) return;
 
-            const exists = state.whitelist.some(k => k.toLowerCase() === raw.toLowerCase());
-            if (exists) {
-                locateTag('ad-wl-tags', raw);
+            const existed = state.whitelist.find(k => k.toLowerCase() === raw.toLowerCase());
+
+            // 重复添加同一个豁免词 = 升级为超级豁免
+            if (existed) {
+                if (state.superExemptEnabled && !isSuperWhitelist(existed)) {
+                    setSuperWhitelist(existed, true);
+                    renderWhitelist();
+                    locateTag('ad-wl-tags', existed);
+                    toast('已升级为超级豁免 ★：' + existed);
+                } else {
+                    locateTag('ad-wl-tags', raw);
+                }
                 return;
             }
 
@@ -3725,6 +3989,8 @@
             store.del(KEYS.maxPerMinute);
             store.del(KEYS.exemptNotOverrideAds);
             store.del(KEYS.exemptBloggerAds);
+            store.del(KEYS.superExemptEnabled);
+            store.del(KEYS.superWhitelist);
             store.del(KEYS.autoHideEnabled);
             store.del(KEYS.autoHideDelay);
             store.del(KEYS.keywordEnabled);
@@ -3734,6 +4000,8 @@
             store.del(KEYS.blockLive);
             store.del(KEYS.muteOnSkip);
             store.del(KEYS.muteDuration);
+            store.del(KEYS.toastDuration);
+            store.del(KEYS.toastMax);
             store.del(KEYS.adBadgeEnabled);
             store.del(KEYS.shopAnchorEnabled);
             store.del(KEYS.shopTextEnabled);
@@ -3760,6 +4028,8 @@
             state.maxPerMinute = 40;
             state.exemptNotOverrideAds = false;
             state.exemptBloggerAds = false;
+            state.superExemptEnabled = true;
+            state.superWhitelist = [];
             state.autoHideEnabled = true;
             state.autoHideDelay = 10000;
             state.keywordEnabled = true;
@@ -3769,6 +4039,8 @@
             state.blockLive = false;
             state.muteOnSkip = true;
             state.muteDuration = 650;
+            state.toastDuration = 5000;
+            state.toastMax = 3;
             state.adBadgeEnabled = true;
             state.shopAnchorEnabled = true;
             state.shopTextEnabled = true;
@@ -4156,6 +4428,29 @@
             });
         }
 
+        // 跳过原因浮窗：时长与数量
+        const toastDurNum = panelWrap.querySelector('.ad-toastdur-num');
+        if (toastDurNum) {
+            toastDurNum.addEventListener('change', () => {
+                const v = clampNum(toastDurNum.value, 1000, 20000, state.toastDuration);
+                toastDurNum.value = v;
+                state.toastDuration = v;
+                store.set(KEYS.toastDuration, v);
+                toast('浮窗时长已设为 ' + v + 'ms');
+            });
+        }
+
+        const toastMaxNum = panelWrap.querySelector('.ad-toastmax-num');
+        if (toastMaxNum) {
+            toastMaxNum.addEventListener('change', () => {
+                const v = clampNum(toastMaxNum.value, 1, 8, state.toastMax);
+                toastMaxNum.value = v;
+                state.toastMax = v;
+                store.set(KEYS.toastMax, v);
+                toast('浮窗数量已设为 ' + v + ' 个');
+            });
+        }
+
         // 豁免不覆盖广告
         const exemptAdsBtn = panelWrap.querySelector('.ad-exemptads');
         if (exemptAdsBtn) {
@@ -4191,6 +4486,20 @@
                 syncToggleUI();
                 toast(state.blockLive ? '屏蔽直播已开启' : '屏蔽直播已关闭');
                 check();
+            });
+        }
+
+        // 超级豁免
+        const superExemptBtn = panelWrap.querySelector('.ad-superexempt');
+        if (superExemptBtn) {
+            superExemptBtn.addEventListener('click', () => {
+                state.superExemptEnabled = !state.superExemptEnabled;
+                store.set(KEYS.superExemptEnabled, state.superExemptEnabled);
+                syncToggleUI();
+                renderWhitelist();
+                toast(state.superExemptEnabled
+                    ? '超级豁免已开启（双击豁免标签可升级 ★）'
+                    : '超级豁免已关闭（★ 标记暂时失效）');
             });
         }
 
@@ -4333,6 +4642,7 @@
         const exemptBlog = panelWrap && panelWrap.querySelector('.ad-exemptblog');
         const autoHide = panelWrap && panelWrap.querySelector('.ad-autohide');
         const blockLive = panelWrap && panelWrap.querySelector('.ad-blocklive');
+        const superExempt = panelWrap && panelWrap.querySelector('.ad-superexempt');
         const kwOn = panelWrap && panelWrap.querySelector('.ad-kw-on');
         const wlOn = panelWrap && panelWrap.querySelector('.ad-wl-on');
         const elemOn = panelWrap && panelWrap.querySelector('.ad-elem-on');
@@ -4354,6 +4664,7 @@
         if (exemptBlog) exemptBlog.classList.toggle('on', !!state.exemptBloggerAds);
         if (autoHide) autoHide.classList.toggle('on', !!state.autoHideEnabled);
         if (blockLive) blockLive.classList.toggle('on', !!state.blockLive);
+        if (superExempt) superExempt.classList.toggle('on', !!state.superExemptEnabled);
         if (kwOn) kwOn.classList.toggle('on', !!state.keywordEnabled);
         if (wlOn) wlOn.classList.toggle('on', !!state.whitelistEnabled);
         if (elemOn) elemOn.classList.toggle('on', !!state.elementEnabled);
@@ -4715,8 +5026,11 @@
                     showSkipToast: !!state.showSkipToast,
                     muteOnSkip: !!state.muteOnSkip,
                     muteDuration: state.muteDuration,
+                    toastDuration: state.toastDuration,
+                    toastMax: state.toastMax,
                     exemptNotOverrideAds: !!state.exemptNotOverrideAds,
                     exemptBloggerAds: !!state.exemptBloggerAds,
+                    superExemptEnabled: !!state.superExemptEnabled,
                     autoHideEnabled: !!state.autoHideEnabled,
                     autoHideDelay: state.autoHideDelay,
                     keywordEnabled: !!state.keywordEnabled,
@@ -4819,8 +5133,15 @@
         if (typeof o.showSkipToast === 'boolean') { state.showSkipToast = o.showSkipToast; store.set(KEYS.showSkipToast, state.showSkipToast); }
         if (typeof o.muteOnSkip === 'boolean') { state.muteOnSkip = o.muteOnSkip; store.set(KEYS.muteOnSkip, state.muteOnSkip); }
         if (typeof o.muteDuration === 'number') { state.muteDuration = clampNum(o.muteDuration, 0, 5000, state.muteDuration); store.set(KEYS.muteDuration, state.muteDuration); }
+        if (typeof o.toastDuration === 'number') { state.toastDuration = clampNum(o.toastDuration, 1000, 20000, state.toastDuration); store.set(KEYS.toastDuration, state.toastDuration); }
+        if (typeof o.toastMax === 'number') { state.toastMax = clampNum(o.toastMax, 1, 8, state.toastMax); store.set(KEYS.toastMax, state.toastMax); }
         if (typeof o.exemptNotOverrideAds === 'boolean') { state.exemptNotOverrideAds = o.exemptNotOverrideAds; store.set(KEYS.exemptNotOverrideAds, state.exemptNotOverrideAds); }
         if (typeof o.exemptBloggerAds === 'boolean') { state.exemptBloggerAds = o.exemptBloggerAds; store.set(KEYS.exemptBloggerAds, state.exemptBloggerAds); }
+        if (typeof o.superExemptEnabled === 'boolean') { state.superExemptEnabled = o.superExemptEnabled; store.set(KEYS.superExemptEnabled, state.superExemptEnabled); }
+        if (Array.isArray(o.superWhitelist)) {
+            state.superWhitelist = o.superWhitelist.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim());
+            store.set(KEYS.superWhitelist, state.superWhitelist);
+        }
         if (typeof o.keywordEnabled === 'boolean') { state.keywordEnabled = o.keywordEnabled; store.set(KEYS.keywordEnabled, state.keywordEnabled); }
         if (typeof o.whitelistEnabled === 'boolean') { state.whitelistEnabled = o.whitelistEnabled; store.set(KEYS.whitelistEnabled, state.whitelistEnabled); }
         if (typeof o.elementEnabled === 'boolean') { state.elementEnabled = o.elementEnabled; store.set(KEYS.elementEnabled, state.elementEnabled); }
@@ -4867,6 +5188,8 @@
         set('.ad-maxper-num', state.maxPerMinute);
         set('.ad-autohide-delay', state.autoHideDelay);
         set('.ad-mutedur-num', state.muteDuration);
+        set('.ad-toastdur-num', state.toastDuration);
+        set('.ad-toastmax-num', state.toastMax);
     }
 
     function closeImportDialog() {
@@ -4960,6 +5283,14 @@
             const tag = document.createElement('span');
             tag.className = 'ad-tag exempt';
 
+            const isSuper = state.superExemptEnabled && isSuperWhitelist(kw);
+            if (isSuper) {
+                tag.classList.add('super');
+                tag.title = '超级豁免 ★：连广告也放行（双击降级）';
+            } else {
+                tag.title = '双击升级为超级豁免 ★';
+            }
+
             const label = document.createElement('span');
             label.textContent = kw;
             label.title = kw;
@@ -4970,8 +5301,16 @@
             del.addEventListener('click', () => {
                 state.whitelist = state.whitelist.filter(k => k !== kw);
                 store.set(KEYS.whitelist, state.whitelist);
+                if (isSuperWhitelist(kw)) setSuperWhitelist(kw, false);
                 renderWhitelist();
                 toast('已移除豁免：' + kw);
+            });
+
+            // 双击升级 / 降级
+            tag.addEventListener('dblclick', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleSuperTag(kw);
             });
 
             tag.appendChild(label);
@@ -5281,6 +5620,10 @@
             } else if (key === 'whitelist') {
                 state.whitelist = state.whitelist.filter(k => !st.selected.has(k));
                 store.set(KEYS.whitelist, state.whitelist);
+                // 同步清理超级豁免标记
+                st.selected.forEach(k => {
+                    if (isSuperWhitelist(k)) setSuperWhitelist(k, false);
+                });
             } else {
                 state.adTexts = state.adTexts.filter(k => !st.selected.has(k));
                 store.set(KEYS.adTexts, state.adTexts);
@@ -5557,6 +5900,8 @@
                 blockLive: !!state.blockLive,
                 muteOnSkip: !!state.muteOnSkip,
                 muteDuration: state.muteDuration,
+                toastDuration: state.toastDuration,
+                toastMax: state.toastMax,
                 adBadgeEnabled: !!state.adBadgeEnabled,
                 shopAnchorEnabled: !!state.shopAnchorEnabled,
                 shopTextEnabled: !!state.shopTextEnabled,
@@ -5575,6 +5920,8 @@
                 maxPerMinute: state.maxPerMinute,
                 exemptNotOverrideAds: !!state.exemptNotOverrideAds,
                 exemptBloggerAds: !!state.exemptBloggerAds,
+                superExemptEnabled: !!state.superExemptEnabled,
+                superWhitelistCount: (state.superWhitelist || []).length,
                 autoHideEnabled: !!state.autoHideEnabled,
                 autoHideDelay: state.autoHideDelay
             },
@@ -6053,6 +6400,7 @@
     function init() {
         loadTagHits();
         pruneTagHits();
+        pruneSuperWhitelist();
 
         injectStyle();
         buildFab();
