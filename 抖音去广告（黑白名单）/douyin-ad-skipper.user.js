@@ -1,7 +1,7 @@
-// ==UserScript==
+﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.21.2
+// @version      7.22.0
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.21.2 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.22.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -280,6 +280,7 @@
         stepWait: 'adskip.v2.stepWait',
         pollMs: 'adskip.v2.pollMs',
         elementRules: 'adskip.v2.elementRules',
+        exemptSelectors: 'adskip.v2.exemptSelectors',
         pickEnabled: 'adskip.v2.pickEnabled',
         scanFullPage: 'adskip.v2.scanFullPage',
         ignoreRightBar: 'adskip.v2.ignoreRightBar',
@@ -440,6 +441,12 @@
         pollMs: clampNum(store.get(KEYS.pollMs, 500), 50, 600000, 500),
         // 元素屏蔽规则
         elementRules: normalizeRules(store.get(KEYS.elementRules, [])),
+        // 豁免元素：命中的元素整棵子树不参与检测
+        exemptSelectors: (function () {
+            const raw = store.get(KEYS.exemptSelectors, []);
+            if (!Array.isArray(raw)) return [];
+            return raw.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()).slice(-500);
+        })(),
         pickEnabled: store.get(KEYS.pickEnabled, true),
         // 扫描范围：true = 当前视口可见的所有内容，false = 只扫当前播放卡片
         scanFullPage: store.get(KEYS.scanFullPage, true),
@@ -1453,7 +1460,18 @@
                     }
 
                     // 评论区：整棵子树跳过（抖音把评论嵌在卡片容器内）
-                    if (el.closest && el.closest('[data-e2e="comment-list"], [data-e2e="video-comment-more"], [class*="comment-item-"]')) continue;
+                    if (el.closest && el.closest('[data-e2e="comment-list"], [data-e2e="video-comment-more"], [class*="comment-item-"], [class*="comment-header"]')) continue;
+
+                    // 用户手动豁免的元素：整棵子树不参与检测
+                    if (el.closest && state.exemptSelectors && state.exemptSelectors.length) {
+                        let hitExempt = false;
+                        for (const sel of state.exemptSelectors) {
+                            try {
+                                if (el.closest(sel)) { hitExempt = true; break; }
+                            } catch (e) { /* 无效选择器忽略 */ }
+                        }
+                        if (hitExempt) continue;
+                    }
 
                     const r = safeRect(el);
                     if (!r) continue;
@@ -3797,9 +3815,11 @@
                 </div>
 
                 <div class="ad-page ad-sub" data-page="elements" hidden>
-                    <div class="ad-tip">在页面上右键任意元素：选「屏蔽此标签文字」加入屏蔽标签，选「豁免此标签文字」加入豁免，选「屏蔽此元素」记成元素规则。</div>
+                    <div class="ad-tip">在页面上右键任意元素：选「屏蔽此标签文字」加入屏蔽标签，选「豁免此标签文字」加入豁免，选「屏蔽此元素」记成元素规则，选「豁免此元素」让它不参与检测。</div>
                     <div class="ad-tags-head">已记录 <b class="ad-elem-count">0</b> 条规则（上限 100 万）</div>
                     <div class="ad-elements"></div>
+                    <div class="ad-tags-head" style="margin-top:10px">豁免元素 <b class="ad-exempt-count">0</b> 个（不参与检测）</div>
+                    <div class="ad-exempt-els"></div>
                 </div>
 
                 <div class="ad-page ad-sub" data-page="ads" hidden>
@@ -4260,6 +4280,7 @@
             store.del(KEYS.toastMax);
             store.del(KEYS.highlightEnabled);
             store.del(KEYS.highlightDuration);
+            store.del(KEYS.exemptSelectors);
             store.del(KEYS.adBadgeEnabled);
             store.del(KEYS.shopAnchorEnabled);
             store.del(KEYS.shopTextEnabled);
@@ -4293,6 +4314,7 @@
             state.keywordEnabled = true;
             state.whitelistEnabled = true;
             state.elementEnabled = true;
+            state.exemptSelectors = [];
             state.adsEnabled = true;
             state.blockLive = false;
             state.muteOnSkip = true;
@@ -4901,6 +4923,7 @@
         renderTags();
         renderWhitelist();
         renderElementRules();
+        renderExemptElements();
         renderAdTexts();
         renderLogs();
         updateStat();
@@ -5074,6 +5097,68 @@
         }
     }
 
+    function addExemptElement(el) {
+        const rule = buildElementRule(el);
+        if (!rule || !rule.selector) {
+            toast('无法识别该元素');
+            return;
+        }
+
+        const sel = rule.selector;
+        if ((state.exemptSelectors || []).includes(sel)) {
+            toast('该元素已在豁免列表');
+            return;
+        }
+
+        state.exemptSelectors = (state.exemptSelectors || []).concat([sel]).slice(-500);
+        store.set(KEYS.exemptSelectors, state.exemptSelectors);
+        renderExemptElements();
+        toast('已豁免该元素（不参与检测）：' + rule.label);
+    }
+
+    function renderExemptElements() {
+        const box = panelWrap && panelWrap.querySelector('.ad-exempt-els');
+        if (!box) return;
+
+        const countEl = panelWrap.querySelector('.ad-exempt-count');
+        if (countEl) countEl.textContent = (state.exemptSelectors || []).length;
+
+        box.innerHTML = '';
+        const list = state.exemptSelectors || [];
+
+        if (!list.length) {
+            const empty = document.createElement('div');
+            empty.className = 'ad-empty';
+            empty.textContent = '暂无豁免元素（在页面上右键 → 豁免此元素）';
+            box.appendChild(empty);
+            return;
+        }
+
+        list.forEach(sel => {
+            const item = document.createElement('div');
+            item.className = 'ad-elem-item';
+
+            const label = document.createElement('span');
+            label.className = 'ad-elem-label';
+            label.textContent = sel;
+            label.title = sel;
+
+            const del = document.createElement('i');
+            del.textContent = '×';
+            del.title = '删除';
+            del.addEventListener('click', () => {
+                state.exemptSelectors = (state.exemptSelectors || []).filter(s => s !== sel);
+                store.set(KEYS.exemptSelectors, state.exemptSelectors);
+                renderExemptElements();
+                toast('已移除豁免元素');
+            });
+
+            item.appendChild(label);
+            item.appendChild(del);
+            box.appendChild(item);
+        });
+    }
+
     function showPickMenu(e) {
         closePickMenu();
 
@@ -5085,6 +5170,7 @@
             <div class="ad-pick-item" data-act="exempt">豁免此标签文字</div>
             <div class="ad-pick-item" data-act="adtext">广告标签屏蔽</div>
             <div class="ad-pick-item" data-act="block">屏蔽此元素</div>
+            <div class="ad-pick-item" data-act="exemptEl">豁免此元素（不参与检测）</div>
             <div class="ad-pick-item" data-act="cancel">取消</div>
         `;
         pickMenuEl.style.left = Math.min(e.clientX, window.innerWidth - 176) + 'px';
@@ -5102,6 +5188,7 @@
                 else if (act === 'exempt') addKeywordFromElement(target, 'exempt');
                 else if (act === 'adtext') addKeywordFromElement(target, 'adtext');
                 else if (act === 'block') addElementRule(target);
+                else if (act === 'exemptEl') addExemptElement(target);
                 closePickMenu();
             });
         });
@@ -5288,6 +5375,7 @@
                 keywordLimit: state.keywordLimit,
                 whitelist: state.whitelist.slice(),
                 elementRules: state.elementRules.slice(),
+                exemptSelectors: (state.exemptSelectors || []).slice(),
                 adTexts: state.adTexts.slice(),
                 adTextLimit: state.adTextLimit,
                 whitelistLimit: state.whitelistLimit,
@@ -5386,6 +5474,13 @@
         if (Array.isArray(d.elementRules)) {
             state.elementRules = normalizeRules(d.elementRules);
             store.set(KEYS.elementRules, state.elementRules);
+        }
+        if (Array.isArray(d.exemptSelectors)) {
+            state.exemptSelectors = d.exemptSelectors
+                .filter(v => typeof v === 'string' && v.trim())
+                .map(v => v.trim())
+                .slice(-500);
+            store.set(KEYS.exemptSelectors, state.exemptSelectors);
         }
         if (typeof d.adTextLimit === 'number') {
             state.adTextLimit = clampNum(d.adTextLimit, 1, 1000000, state.adTextLimit);
@@ -6231,6 +6326,7 @@
                 adTextEnabled: !!state.adTextEnabled
             },
             elementRules: state.elementRules.map(r => r.label || r.selector || r.text),
+            exemptSelectors: (state.exemptSelectors || []).slice(),
             whitelist: state.whitelist.slice(),
             adTexts: state.adTexts.slice(),
             settings: {
