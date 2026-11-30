@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分过滤
 // @namespace    dsh.local.douyin.scorefilter
-// @version      8.2.1
+// @version      8.2.2
 // @description  评分制过滤：屏蔽词扣分、豁免词加分，元素与预制检测计分，页面总分小于 0 自动跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分过滤脚本 v8.2.1 —— 完整免责声明
+ * 抖音评分过滤脚本 v8.2.2 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -2664,18 +2664,6 @@
             text-overflow: ellipsis;
             color: #9a9aa4;
         }
-        .ad-diag {
-            flex: none;
-            padding: 2px 8px;
-            border-radius: 5px;
-            border: 1px solid rgba(96,165,250,.35);
-            background: rgba(37,99,235,.16);
-            color: #93c5fd;
-            font: 10px system-ui, sans-serif;
-            cursor: pointer;
-        }
-        .ad-diag:hover { background: rgba(37,99,235,.3); }
-
         .ad-tabs {
             display: flex;
             gap: 4px;
@@ -3778,7 +3766,6 @@
                     <span class="ad-s-dir" title="跳过方向">↓</span>
                     <span class="ad-s-vid"></span>
                     <span class="ad-s-result">等待检测</span>
-                    <button class="ad-diag" type="button" title="复制当前页面诊断信息">诊断</button>
                 </div>
 
                 <div class="ad-page" data-page="home">
@@ -5051,14 +5038,23 @@
             });
         });
 
-        // 日志
+        // 日志：复制时一并附上诊断信息
         const logCopy = panelWrap.querySelector('.ad-log-copy');
         if (logCopy) {
             logCopy.addEventListener('click', () => {
-                const text = buildLogText();
+                let text = '';
+                try {
+                    text = buildLogText();
+                } catch (e) { /* ignore */ }
+
+                try {
+                    const diag = collectDiag();
+                    text += '\n\n===== 诊断信息 =====\n' + JSON.stringify(diag, null, 2);
+                } catch (e) { /* ignore */ }
+
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     navigator.clipboard.writeText(text)
-                        .then(() => toast('日志已复制'))
+                        .then(() => toast('日志 + 诊断已复制'))
                         .catch(() => {
                             console.log(text);
                             toast('复制失败，已打印到控制台');
@@ -5088,26 +5084,6 @@
 
         // 面板创建后再套一次透明度（避免创建早于设置）
         applyOpacity(state.opacity);
-
-        // 诊断按钮：一键把页面关键状态复制到剪贴板
-        const diagBtn = panelWrap.querySelector('.ad-diag');
-        if (diagBtn) {
-            diagBtn.addEventListener('click', () => {
-                const data = collectDiag();
-                const text = JSON.stringify(data, null, 2);
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(text)
-                        .then(() => toast('诊断信息已复制'))
-                        .catch(() => {
-                            console.log('[广告过滤] 诊断信息:\n' + text);
-                            toast('复制失败，已输出到控制台');
-                        });
-                } else {
-                    console.log('[广告过滤] 诊断信息:\n' + text);
-                    toast('已输出到控制台');
-                }
-            });
-        }
 
         renderTags();
         renderWhitelist();
