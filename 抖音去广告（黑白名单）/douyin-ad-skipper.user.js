@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.18.1
+// @version      7.19.0
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.18.1 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.19.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1493,8 +1493,23 @@
             if (activeDesc) text = text + ' ' + activeDesc;
         } catch (e) { /* ignore */ }
 
-        // 广告文字：优先级等同于内置广告判定
-        const adTextHits = state.adTextEnabled ? collectHits(adTextRegex, text) : [];
+        // 广告文字：只匹配当前卡片内的文本
+        // —— 整页扫描时会把相邻预加载卡片的文字算进来，短词（如「男」）
+        //    在连续跳过的滑动动画中极易误命中
+        let adTextScope = text;
+        try {
+            const card = getCurrentCard();
+            if (card) {
+                let t = getVisibleText(card);
+                const d2 = card.querySelector('[data-e2e="video-desc"]');
+                if (d2) t += ' ' + (d2.textContent || '');
+                const n2 = card.querySelector('[data-e2e="feed-video-nickname"]');
+                if (n2) t += ' ' + (n2.textContent || '');
+                adTextScope = t;
+            }
+        } catch (e) { /* ignore */ }
+
+        const adTextHits = state.adTextEnabled ? collectHits(adTextRegex, adTextScope) : [];
         const adTextHit = adTextHits[0] || null;
         if (adTextHit) noteTagHit(adTextHit);
 
@@ -2716,16 +2731,23 @@
         }
 
         .ad-tag.super {
-            border-color: rgba(250,204,21,.55);
-            background: rgba(250,204,21,.14);
+            border-width: 2px;
+            border-color: rgba(250,204,21,.65);
+            background: rgba(250,204,21,.16);
             color: #fde68a;
+            padding: 2px 7px 2px 6px;
         }
-        .ad-tag.super::before {
-            content: '★';
+        .ad-tag-pro {
+            font-style: normal;
             font-size: 9px;
+            font-weight: 700;
+            letter-spacing: .3px;
             line-height: 1;
-            margin-right: 1px;
-            color: #facc15;
+            padding: 1px 4px;
+            border-radius: 4px;
+            background: rgba(250,204,21,.22);
+            color: #fbbf24;
+            margin-left: 2px;
         }
 
         .ad-tags {
@@ -5324,6 +5346,16 @@
             });
 
             tag.appendChild(label);
+
+            // 超级豁免：金色 pro 后缀（文字形式，搜索框输入 pro 可直接筛出）
+            if (isSuper) {
+                const pro = document.createElement('em');
+                pro.className = 'ad-tag-pro';
+                pro.textContent = 'pro';
+                pro.title = '超级豁免：连广告也放行';
+                tag.appendChild(pro);
+            }
+
             tag.appendChild(del);
             bindBatchTag(tag, kw, 'whitelist');
             return tag;
@@ -5477,7 +5509,13 @@
             list = q ? state.keywords.filter(k => k.toLowerCase().includes(q)) : state.keywords.slice();
         } else if (key === 'whitelist') {
             const q = whitelistFilter.trim().toLowerCase();
-            list = q ? state.whitelist.filter(k => k.toLowerCase().includes(q)) : state.whitelist.slice();
+            list = q
+                ? state.whitelist.filter(k => {
+                    if (k.toLowerCase().includes(q)) return true;
+                    // 输入 pro 时列出全部超级豁免标签
+                    return q === 'pro' && isSuperWhitelist(k);
+                })
+                : state.whitelist.slice();
         } else {
             const q = adTextFilter.trim().toLowerCase();
             list = q ? state.adTexts.filter(k => k.toLowerCase().includes(q)) : state.adTexts.slice();
@@ -6148,8 +6186,21 @@
         const summary = result.items.join('、');
         addReadable('检测', '命中 ' + result.items.length + ' 项：' + summary, vid, 'inspect');
 
-        const short = summary.length > 42 ? summary.slice(0, 42) + '…' : summary;
-        toastAction('检测：命中 ' + result.items.length + ' 项 · ' + short, openReadableLogs);
+        // 从命中项里拆出豁免原因与屏蔽原因，用与跳过浮窗相同的配色展示
+        const exempts = [];
+        const blocks = [];
+        result.items.forEach(it => {
+            const ex = it.match(/^豁免标签：(.+?)(?:（[^）]*）)?$/);
+            if (ex) { exempts.push(ex[1]); return; }
+
+            const bl = it.match(/^(?:屏蔽标签|广告文字|元素规则)：(.+?)(?:（[^）]*）)?$/);
+            if (bl) { blocks.push(bl[1]); return; }
+
+            blocks.push(it);
+        });
+
+        showSkipToastCard({ exempts, blocks, detail: summary });
+        toastAction('检测：命中 ' + result.items.length + ' 项 · 点击上方浮窗文字可跳转', openReadableLogs);
     }
 
     // 打开面板并跳到可读日志
