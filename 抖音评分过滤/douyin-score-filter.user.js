@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分过滤
 // @namespace    dsh.local.douyin.scorefilter
-// @version      8.2.0
+// @version      8.2.1
 // @description  评分制过滤：屏蔽词扣分、豁免词加分，元素与预制检测计分，页面总分小于 0 自动跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分过滤脚本 v8.2.0 —— 完整免责声明
+ * 抖音评分过滤脚本 v8.2.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -6870,14 +6870,22 @@
         const result = inspectRules();
         const vid = result.vid || '';
 
+        // 评分先算出来：未命中也记录，便于对照
+        let inspectScore = 0;
+        try {
+            inspectScore = evaluatePage().score;
+        } catch (e) { /* ignore */ }
+
         if (!result.items.length) {
             addReadable('检测', '未命中任何规则', vid, 'inspect');
+            log('手动检测 | vid=' + vid + ' | 评分=' + inspectScore + ' | 未命中');
             toast('检测：当前页未命中任何规则');
             return;
         }
 
         const summary = result.items.join('、');
         addReadable('检测', '命中 ' + result.items.length + ' 项：' + summary, vid, 'inspect');
+        log('手动检测 | vid=' + vid + ' | 评分=' + inspectScore + ' | 命中 ' + result.items.length + ' 项：' + summary);
 
         // 从命中项里拆出豁免原因与屏蔽原因，与跳过浮窗共用同一套渲染
         const exempts = [];
@@ -6891,12 +6899,6 @@
 
             blocks.push(it);
         });
-
-        // 检测时也把评分算出来放在最左侧
-        let inspectScore = 0;
-        try {
-            inspectScore = evaluatePage().score;
-        } catch (e) { /* ignore */ }
 
         showSkipToastCard({ exempts, blocks, detail: summary, score: inspectScore });
 
