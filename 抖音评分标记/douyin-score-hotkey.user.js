@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分标记（快捷键）
 // @namespace    dsh.local.douyin.scorehotkey
-// @version      9.2.1
+// @version      9.3.0
 // @description  评分制过滤 + 快捷键标注：按 Z 喜欢 / R 讨厌即自动调整命中标签权重，并抓取话题标签入词库；空格暂停跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分标记脚本 v9.2.1 —— 完整免责声明
+ * 抖音评分标记脚本 v9.3.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1078,34 +1078,70 @@
         cachedCardAt = 0;
     }
 
+    // 多信号加权识别当前卡片：
+    //   覆盖屏幕中心点（最强） > 内部视频正在播放 > feed-active-video 标记 > 视口重叠占比
+    const CARD_SELECTOR = '[data-e2e-vid], [data-e2e="feed-live"]';
+
+    function getCardCandidates() {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const cx = vw / 2;
+        const cy = vh / 2;
+
+        const list = [];
+
+        Array.from(document.querySelectorAll(CARD_SELECTOR)).forEach(el => {
+            if (isSmallLiveWindow(el)) return;
+
+            let r;
+            try { r = el.getBoundingClientRect(); } catch (e) { return; }
+            if (r.width < 50 || r.height < 50) return;
+
+            let score = 0;
+            const reasons = [];
+
+            // 1) 覆盖屏幕中心点
+            const coversCenter = (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom);
+            if (coversCenter) { score += 100; reasons.push('中心点'); }
+
+            // 2) 内部视频正在播放
+            let playing = false;
+            try {
+                const v = el.querySelector('video');
+                if (v && !v.paused && v.currentTime > 0) { playing = true; score += 80; reasons.push('播放中'); }
+            } catch (e) { /* ignore */ }
+
+            // 3) feed-active-video 标记
+            if (el.getAttribute('data-e2e') === 'feed-active-video') { score += 30; reasons.push('active标记'); }
+
+            // 4) 视口重叠占比
+            const overlap = viewportOverlap(el);
+            score += Math.round(overlap / (vw * vh) * 50);
+            if (overlap > 0) reasons.push('重叠' + Math.round(overlap / (vw * vh) * 100) + '%');
+
+            list.push({
+                el,
+                score,
+                reasons,
+                vid: el.getAttribute('data-e2e-vid') || '',
+                rect: { left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+                coversCenter,
+                playing
+            });
+        });
+
+        list.sort((a, b) => b.score - a.score);
+        return list;
+    }
+
     function getCurrentCard() {
         const now = Date.now();
         if (cachedCard && now - cachedCardAt < 120 && cachedCard && cachedCard.isConnected) {
             return cachedCard;
         }
-        let best = null;
-        let bestArea = 0;
 
-        const active = document.querySelector('[data-e2e="feed-active-video"]');
-        if (active) {
-            const a = viewportOverlap(active);
-            if (a > 0) {
-                best = active;
-                bestArea = a;
-            }
-        }
-
-        const cards = document.querySelectorAll('[data-e2e-vid], [data-e2e="feed-live"]');
-        for (const el of cards) {
-            // 跳过抖音预加载的直播小窗；真正的直播整屏卡不在此列
-            if (isSmallLiveWindow(el)) continue;
-
-            const area = viewportOverlap(el);
-            if (area > bestArea) {
-                bestArea = area;
-                best = el;
-            }
-        }
+        const list = getCardCandidates();
+        const best = list.length ? list[0].el : null;
 
         cachedCard = best;
         cachedCardAt = now;
@@ -3547,6 +3583,30 @@
             color: #fca5a5;
         }
 
+        #adskip-card-debug {
+            position: fixed;
+            inset: 0;
+            z-index: 2147483645;
+            pointer-events: none;
+        }
+        .ad-cd-box {
+            position: fixed;
+            border: 2px dashed rgba(250,204,21,.75);
+            border-radius: 6px;
+            padding: 4px 6px;
+            font: 10px/1.35 system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+            color: #fde68a;
+            background: rgba(250,204,21,.08);
+            overflow: hidden;
+            pointer-events: none;
+        }
+        .ad-cd-box.best {
+            border: 2px solid #f87171;
+            color: #fecaca;
+            background: rgba(248,113,113,.12);
+        }
+        .ad-cd-box b { font-size: 11px; }
+
         #adskip-toasts {
             position: fixed;
             left: 50%;
@@ -4102,6 +4162,7 @@
                     </div>
                     <div class="ad-log-actions">
                         <button class="ad-log-copy" type="button">复制当前视图</button>
+                        <button class="ad-log-debugcard" type="button">标记卡片</button>
                         <button class="ad-log-clear" type="button">清空</button>
                     </div>
                     <div class="ad-logs"></div>
@@ -5291,6 +5352,15 @@
                     console.log(text);
                     toast('已打印到控制台');
                 }
+            });
+        }
+
+        // 标记卡片：把候选卡片画在页面上，便于核对识别是否准确
+        const debugCardBtn = panelWrap.querySelector('.ad-log-debugcard');
+        if (debugCardBtn) {
+            debugCardBtn.addEventListener('click', () => {
+                if (panelOpen) closePanel();
+                setTimeout(debugCards, 120);
             });
         }
 
@@ -6957,6 +7027,49 @@
         const msg = label + (parts.length ? ' · ' + parts.join(' · ') : '');
         toast(msg);
         log('[快捷键] ' + mode + ' | vid=' + vid + ' | ' + msg);
+    }
+
+    // 卡片识别调试：把所有候选画在页面上，第一名红色描边
+    function debugCards() {
+        const list = getCardCandidates();
+
+        const old = document.getElementById('adskip-card-debug');
+        if (old) old.remove();
+
+        const box = document.createElement('div');
+        box.id = 'adskip-card-debug';
+        document.body.appendChild(box);
+
+        list.forEach((c, i) => {
+            const d = document.createElement('div');
+            d.className = 'ad-cd-box' + (i === 0 ? ' best' : '');
+            d.style.left = c.rect.left + 'px';
+            d.style.top = c.rect.top + 'px';
+            d.style.width = c.rect.w + 'px';
+            d.style.height = c.rect.h + 'px';
+
+            d.innerHTML =
+                '<b>' + (i === 0 ? '当前卡片' : '候选 #' + (i + 1)) + '</b>　分 ' + c.score +
+                '<br>' + (c.vid || '(直播)') +
+                '<br>' + c.reasons.join(' / ');
+
+            box.appendChild(d);
+        });
+
+        if (!list.length) {
+            const d = document.createElement('div');
+            d.className = 'ad-cd-box best';
+            d.style.left = '50%';
+            d.style.top = '40%';
+            d.style.transform = 'translateX(-50%)';
+            d.textContent = '未识别到任何候选卡片';
+            box.appendChild(d);
+        }
+
+        setTimeout(() => box.remove(), 9000);
+
+        log('卡片识别调试：候选 ' + list.length + ' 个，当前 = ' + (list[0] ? (list[0].vid || 'live') : '无'));
+        toast('已标记 ' + list.length + ' 个候选卡片（红色=当前）');
     }
 
     function bindHotkeys() {
