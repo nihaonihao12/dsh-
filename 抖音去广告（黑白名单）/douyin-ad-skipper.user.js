@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音广告过滤（购物锚点 + 关键词）
 // @namespace    dsh.local.douyin.adskip
-// @version      7.15.0
+// @version      7.15.1
 // @description  识别广告角标/购物锚点/广告文字/自定义关键词，自动跳过广告视频；二级层为功能入口，内置判定逐项可开关
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音广告过滤脚本 v7.15.0 —— 完整免责声明
+ * 抖音广告过滤脚本 v7.15.1 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -1437,20 +1437,26 @@
 
         let text = getVisibleText(scope);
 
+        // 文本来源分开记录：检测结果能说明命中位置是标题还是作者名
+        let descText = '';
+        let nickText = '';
+
         try {
-            const extra = [];
             const desc = elScope.querySelector('[data-e2e="video-desc"]');
-            if (desc) extra.push(desc.textContent || '');
+            if (desc) descText = (desc.textContent || '').trim();
+
             const nick = elScope.querySelector('[data-e2e="feed-video-nickname"]');
-            if (nick) extra.push(nick.textContent || '');
-            if (extra.length) text = text + ' ' + extra.join(' ');
+            if (nick) nickText = (nick.textContent || '').trim();
         } catch (e) { /* ignore */ }
 
         // 兜底：视口内重叠最大的标题必定属于当前播放的视频
         try {
             const t = getActiveDescText();
-            if (t) text = text + ' ' + t;
+            if (t) descText = (descText ? descText + ' ' + t : t).trim();
         } catch (e) { /* ignore */ }
+
+        if (descText) text += ' ' + descText;
+        if (nickText) text += ' ' + nickText;
 
         const compact = text.replace(/\s+/g, '');
 
@@ -1458,10 +1464,14 @@
         if (state.whitelistEnabled) {
             const wl = matchWhitelist(text);
             if (wl) {
+                let where = '';
+                if (descText && descText.includes(wl)) where = '（标题）';
+                else if (nickText && nickText.includes(wl)) where = '（作者名）';
+
                 const note = (state.exemptBloggerAds && wl.charAt(0) === '@')
                     ? '（博主豁免：广告也放行）'
                     : '';
-                items.push('豁免标签：' + wl + note);
+                items.push('豁免标签：' + wl + where + note);
             }
         }
 
@@ -1497,7 +1507,12 @@
         // 关键词
         if (state.keywordEnabled) {
             const kw = matchKeyword(text);
-            if (kw) items.push('屏蔽标签：' + kw);
+            if (kw) {
+                let where = '';
+                if (descText && descText.includes(kw)) where = '（标题）';
+                else if (nickText && nickText.includes(kw)) where = '（作者名）';
+                items.push('屏蔽标签：' + kw + where);
+            }
         }
 
         return { items, vid };
