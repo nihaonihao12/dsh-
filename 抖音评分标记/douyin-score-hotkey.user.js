@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         抖音评分标记（快捷键）
 // @namespace    dsh.local.douyin.scorehotkey
-// @version      9.1.0
+// @version      9.2.0
 // @description  评分制过滤 + 快捷键标注：按 Z 喜欢 / R 讨厌即自动调整命中标签权重，并抓取话题标签入词库；空格暂停跳过
 // @author       lead
 // @match        https://www.douyin.com/*
@@ -12,7 +12,7 @@
 // ==/UserScript==
 
 /* ============================================================
- * 抖音评分标记脚本 v9.1.0 —— 完整免责声明
+ * 抖音评分标记脚本 v9.2.0 —— 完整免责声明
  *
  * 本注释块为完整声明，与同目录 DISCLAIMER.md 一致。
  * 下载、安装、运行、复制、修改或分发本项目的任何部分，
@@ -324,6 +324,7 @@
         autoCapture: 'adskip.v9.autoCapture',
         captureExemptScore: 'adskip.v9.captureExemptScore',
         captureBlockScore: 'adskip.v9.captureBlockScore',
+        migratedV9: 'adskip.v9.migratedV9',
         blockWordWeights: 'adskip.v9.blockWordWeights',
         exemptWordWeights: 'adskip.v9.exemptWordWeights',
         adBadgeEnabled: 'adskip.v9.adBadgeEnabled',
@@ -3087,6 +3088,30 @@
             cursor: pointer;
         }
         .ad-tag-wgt:hover { background: rgba(255,255,255,.22); color: #fff; }
+        .ad-tag-wgt.pos { color: #4ade80; background: rgba(74,222,128,.16); }
+        .ad-tag-wgt.pos:hover { background: rgba(74,222,128,.28); }
+
+        .ad-score-filter {
+            display: flex;
+            gap: 6px;
+            padding: 4px 10px 0;
+        }
+        .ad-sf-btn {
+            flex: 1;
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(255,255,255,.1);
+            background: rgba(255,255,255,.04);
+            color: #9a9aa4;
+            font: 11px system-ui, sans-serif;
+            cursor: pointer;
+        }
+        .ad-sf-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
+        .ad-sf-btn.active {
+            background: rgba(96,165,250,.18);
+            border-color: rgba(96,165,250,.45);
+            color: #93c5fd;
+        }
 
         .ad-tags {
             display: flex;
@@ -3872,15 +3897,9 @@
 
                 <div class="ad-page" data-page="home">
                     <div class="ad-entry" data-target="tags">
-                        <span class="ad-entry-name">屏蔽词</span>
+                        <span class="ad-entry-name">关键词</span>
                         <span class="ad-entry-count" data-count="kw">0</span>
                         <button class="ad-mini-switch ad-kw-on" type="button" role="switch"><i></i></button>
-                        <span class="ad-entry-arrow">›</span>
-                    </div>
-                    <div class="ad-entry" data-target="whitelist">
-                        <span class="ad-entry-name">豁免词</span>
-                        <span class="ad-entry-count" data-count="wl">0</span>
-                        <button class="ad-mini-switch ad-wl-on" type="button" role="switch"><i></i></button>
                         <span class="ad-entry-arrow">›</span>
                     </div>
                     <div class="ad-entry" data-target="elements">
@@ -3933,6 +3952,11 @@
                         <button class="ad-add ad-kw-add-exempt" type="button">豁免</button>
                         <input class="ad-num ad-kw-exempt-score" type="number" step="1" value="${state.exemptScoreMemory}" title="豁免分（记住上次输入）">
                         <span style="font-size:10px;color:#6f6f78">正分倾向放行</span>
+                    </div>
+                    <div class="ad-score-filter">
+                        <button class="ad-sf-btn active" data-f="all" type="button">全部</button>
+                        <button class="ad-sf-btn" data-f="negative" type="button">负分</button>
+                        <button class="ad-sf-btn" data-f="positive" type="button">正分</button>
                     </div>
                     <div class="ad-search-row">
                         <div class="ad-search-wrap">
@@ -5111,6 +5135,17 @@
                 store.set(KEYS[key], v);
                 toast('已更新权重：' + key + ' = ' + v);
                 check();
+            });
+        });
+
+        // 评分筛选按钮
+        panelWrap.querySelectorAll('.ad-sf-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                scoreFilter = btn.getAttribute('data-f') || 'all';
+                panelWrap.querySelectorAll('.ad-sf-btn').forEach(b => {
+                    b.classList.toggle('active', b === btn);
+                });
+                renderTags();
             });
         });
 
@@ -6350,15 +6385,35 @@
         adtext: { days: 0, count: -1 }
     };
 
+    // 评分筛选：all / negative / positive
+    let scoreFilter = 'all';
+
     function getVisibleList(key) {
         let list;
 
         if (key === 'tags') {
+            // 统一列表：keywords + whitelist 合并去重
+            const merged = [];
+            const seen = new Set();
+
+            (state.keywords || []).concat(state.whitelist || []).forEach(w => {
+                const low = String(w || '').toLowerCase();
+                if (!low || seen.has(low)) return;
+                seen.add(low);
+                merged.push(w);
+            });
+
             const q = keywordFilter.trim().toLowerCase();
-            list = q ? state.keywords.filter(k => k.toLowerCase().includes(q)) : state.keywords.slice();
+            list = q ? merged.filter(k => k.toLowerCase().includes(q)) : merged;
+
+            // 按评分正负筛选
+            if (scoreFilter === 'negative') {
+                list = list.filter(w => getWordScore(w) < 0);
+            } else if (scoreFilter === 'positive') {
+                list = list.filter(w => getWordScore(w) > 0);
+            }
         } else if (key === 'whitelist') {
-            const q = whitelistFilter.trim().toLowerCase();
-            list = q ? state.whitelist.filter(k => k.toLowerCase().includes(q)) : state.whitelist.slice();
+            list = [];
         } else {
             const q = adTextFilter.trim().toLowerCase();
             list = q ? state.adTexts.filter(k => k.toLowerCase().includes(q)) : state.adTexts.slice();
@@ -6665,27 +6720,30 @@
             del.textContent = '×';
             del.title = '删除';
             del.addEventListener('click', () => {
-                state.keywords = state.keywords.filter(k => k !== kw);
+                // 统一列表：两侧都删，并清评分
+                state.keywords = (state.keywords || []).filter(k => k !== kw);
+                state.whitelist = (state.whitelist || []).filter(k => k !== kw);
                 store.set(KEYS.keywords, state.keywords);
-                delete state.blockWordWeights[kw];
-                store.set(KEYS.blockWordWeights, state.blockWordWeights);
+                store.set(KEYS.whitelist, state.whitelist);
+
+                delete state.keywordScores[kw];
+                store.set(KEYS.keywordScores, state.keywordScores);
+
                 renderTags();
                 toast('已移除：' + kw);
             });
 
             tag.appendChild(label);
 
-            // 权重徽章：点击可手动修改
+            // 评分徽章：正绿负红，点击可改
+            const sc = getWordScore(kw);
             const wgtEl = document.createElement('em');
-            wgtEl.className = 'ad-tag-wgt';
-            const curWgt = (typeof state.blockWordWeights[kw] === 'number')
-                ? state.blockWordWeights[kw]
-                : state.blockWordWeight;
-            wgtEl.textContent = String(curWgt);
-            wgtEl.title = '点击修改该词权重';
+            wgtEl.className = 'ad-tag-wgt' + (sc > 0 ? ' pos' : '');
+            wgtEl.textContent = (sc > 0 ? '+' : '') + sc;
+            wgtEl.title = '点击修改评分（正=放行，负=跳过）';
             wgtEl.addEventListener('click', (e) => {
                 e.stopPropagation();
-                editWordWeight(kw, 'block');
+                editWordScore(kw);
             });
             tag.appendChild(wgtEl);
 
@@ -6697,6 +6755,23 @@
         updateEntryCounts();
 
         box.scrollTop = keepTop;
+    }
+
+    function editWordScore(kw) {
+        const cur = getWordScore(kw);
+        const input = prompt('修改「' + kw + '」的评分\n正数=倾向放行，负数=倾向跳过（当前 ' + cur + '）', String(cur));
+        if (input === null) return;
+
+        const v = parseInt(input, 10);
+        if (!isFinite(v)) {
+            toast('请输入数字');
+            return;
+        }
+
+        state.keywordScores[kw] = Math.max(-10000, Math.min(10000, v));
+        store.set(KEYS.keywordScores, state.keywordScores);
+        renderTags();
+        toast('评分已设为 ' + state.keywordScores[kw]);
     }
 
     // 手动修改单个词的权重
@@ -6853,6 +6928,43 @@
         }, true);
 
         // 松手 Alt 也跟着恢复，避免长按重复触发
+    }
+
+    // 取某个词的实际评分
+    function getWordScore(w) {
+        if (typeof state.keywordScores[w] === 'number') return state.keywordScores[w];
+        if (state.whitelist.includes(w)) return state.exemptWordWeight;
+        return state.blockWordWeight;
+    }
+
+    // 旧数据合并：keywords → 负分，whitelist → 正分，统一进 keywordScores
+    function migrateUnifiedKeywords() {
+        if (store.get(KEYS.migratedV9, false)) return;
+
+        const scores = state.keywordScores || {};
+        let changed = 0;
+
+        (state.keywords || []).forEach(w => {
+            if (typeof scores[w] === 'number') return;
+            scores[w] = (typeof state.blockWordWeights[w] === 'number')
+                ? state.blockWordWeights[w]
+                : state.blockWordWeight;
+            changed++;
+        });
+
+        (state.whitelist || []).forEach(w => {
+            if (typeof scores[w] === 'number') return;
+            scores[w] = (typeof state.exemptWordWeights[w] === 'number')
+                ? state.exemptWordWeights[w]
+                : state.exemptWordWeight;
+            changed++;
+        });
+
+        state.keywordScores = scores;
+        store.set(KEYS.keywordScores, scores);
+        store.set(KEYS.migratedV9, true);
+
+        if (changed) log('关键词统一迁移：' + changed + ' 个词已写入评分表');
     }
 
     function updateStat() {
@@ -7535,6 +7647,7 @@
     function init() {
         loadTagHits();
         pruneTagHits();
+        migrateUnifiedKeywords();
 
         injectStyle();
         buildFab();
