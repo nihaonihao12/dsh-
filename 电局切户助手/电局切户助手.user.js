@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         陕西电局 · 切户助手
 // @namespace    local.sn.tax.switch
-// @version      1.1.0
+// @version      1.1.1
 // @description  多税号逐户切换：面板里粘贴税号列表，点一次切一家，切完停下等你点「下一家」
 // @author       local
 // @match        https://etax.shaanxi.chinatax.gov.cn/*
@@ -29,7 +29,9 @@
 
   const TAXID_RE = /^[0-9A-Z]{15,20}$/;
   const INPUT_WAIT_MS = 30000;   // 等输入框出现
-  const RESULT_WAIT_MS = 9000;   // 点查询后等结果表出现税号
+  const QUERY_TRIES = 3;          // 点「查询」最多重试次数
+  const QUERY_REACT_MS = 8000;    // 点查询后等「表格出现反应」的时间
+  const RESULT_WAIT_MS = 15000;   // 表格已刷新后，等目标税号出现的时间
   const DIALOG_WAIT_MS = 20000;  // 等身份切换确认弹窗
 
   /* ====================================================================
@@ -72,6 +74,31 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
     el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Enter' }));
     el.dispatchEvent(new Event('blur', { bubbles: true }));
+  }
+
+  /** 只写入值并派发 input/change，不派发 Enter / blur
+   *  （避免页面自带的「回车即查询」「失焦即清空」逻辑提前介入，导致后续点不到查询） */
+  function fillInput(el, value) {
+    const proto = Object.getPrototypeOf(el);
+    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(el, value); else el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  /** 结果表指纹：行数 + 首行/末行文本 + 分页总数，用来判断「查询是否真的刷新了表格」 */
+  function tableSig() {
+    const rows = qsa(document, '.el-table__row');
+    const head = rows.length ? (rows[0].textContent || '').replace(/\s+/g, '').slice(0, 60) : '';
+    const tail = rows.length > 1 ? (rows[rows.length - 1].textContent || '').replace(/\s+/g, '').slice(0, 60) : '';
+    const totalEl = document.querySelector('.el-pagination__total');
+    const total = ((totalEl && totalEl.textContent) || '').replace(/\s+/g, '');
+    return rows.length + '|' + head + '|' + tail + '|' + total;
+  }
+
+  /** 是否正在加载（Element UI 的 loading 遮罩） */
+  function isLoading() {
+    return qsa(document, '.el-loading-mask, .el-loading-spinner').some(visible);
   }
 
   function isHome() {
@@ -117,7 +144,7 @@
     logs: [],
   });
 
-  const defaultCfg = () => ({ taxText: '', autoHome: true, queryWaitMs: 2000, min: false, pos: null });
+  const defaultCfg = () => ({ taxText: '', autoHome: true, queryWaitMs: 8000, min: false, pos: null });
 
   function getJob() {
     const raw = GM_getValue(KEY_JOB, null);
@@ -164,37 +191,66 @@
     if (abortFlag) return { ok: false, aborted: true };
     if (!input) return { ok: false, step: 1, error: '未找到「请输入统一社会信用代码」输入框' };
 
-    setNativeValue(input, taxId);
+    const U = taxId.toUpperCase();
+
+    // 1) 输入税号并回读校验
+    fillInput(input, taxId);
+    await sleep(300);
+    if ((input.value || '').trim().toUpperCase() !== U) {
+      fillInput(input, taxId);
+      await sleep(300);
+    }
+    if ((input.value || '').trim().toUpperCase() !== U) {
+      return { ok: false, step: 1, error: `输入框未能写入税号（当前值「${input.value}」）` };
+    }
     log(`已填入税号 ${taxId}`);
-    await sleep(400);
 
     const qBtn = await waitFor(() => qsa(document, 'button.el-button--primary').find((b) => textMatch(b, '查询')), 12000);
     if (abortFlag) return { ok: false, aborted: true };
     if (!qBtn) return { ok: false, step: 2, error: '未找到「查询」按钮' };
 
-    const rowsBefore = qsa(document, '.el-table__row').length;
-    clickEl(qBtn);
-    log(`已点击查询（查询前表格 ${rowsBefore} 行）`);
+    // 2) 点查询，并确认表格真的刷新了
+    //    关键：区分「查询没点到」和「确实没有这个税号」，前者不能记为无权限
+    const reactMs = Math.max(2000, Number(getCfg().queryWaitMs) || QUERY_REACT_MS);
+    const sig0 = tableSig();
+    let reacted = false;
+    for (let tries = 1; tries <= QUERY_TRIES && !reacted; tries++) {
+      if ((input.value || '').trim().toUpperCase() !== U) fillInput(input, taxId);
+      clickEl(qBtn);
+      log(`已点击查询（第 ${tries} 次，查询前 ${qsa(document, '.el-table__row').length} 行）`);
+      reacted = !!(await waitFor(() => isLoading() || tableSig() !== sig0, reactMs, 200));
+      if (!reacted && tries < QUERY_TRIES) log(`点查询后 ${Math.round(reactMs / 1000)} 秒表格无变化，重试点击`);
+    }
 
-    const cfg = getCfg();
-    await sleep(cfg.queryWaitMs || 2000);
-    try { setNativeValue(input, ''); } catch (e) { /* ignore */ }
-    log('已清空输入框，等待结果中的税号');
+    // 3) 等本次查询彻底结束
+    if (isLoading()) await waitFor(() => !isLoading(), 15000, 200);
+    await sleep(400);
 
-    const row = await waitFor(() => {
-      const rows = qsa(document, '.el-table__row');
-      return rows.find((tr) => (tr.textContent || '').toUpperCase().includes(taxId.toUpperCase()));
-    }, RESULT_WAIT_MS);
+    // 4) 清空输入框（此时查询已发出并已有结果，清空不会影响结果）
+    try { fillInput(input, ''); } catch (e) { /* ignore */ }
+    log('已清空输入框，开始对比结果中的税号');
+
+    // 5) 对比税号：结果表里出现该税号才算成功
+    const findRow = () => qsa(document, '.el-table__row').find((tr) => (tr.textContent || '').toUpperCase().includes(U));
+    let row = findRow();
+    if (!row && reacted) row = await waitFor(findRow, RESULT_WAIT_MS);
     if (abortFlag) return { ok: false, aborted: true };
     if (!row) {
+      if (!reacted) {
+        return {
+          ok: false,
+          step: 3,
+          error: `连续 ${QUERY_TRIES} 次点「查询」后表格都没有任何变化（查询未生效），未记为无权限，请检查页面状态`,
+        };
+      }
       return {
         ok: false,
         noPermission: true,
         step: 3,
-        error: `点查询并清空输入框后，结果表中未出现该税号（查询前 ${rowsBefore} 行，当前 ${qsa(document, '.el-table__row').length} 行）`,
+        error: `查询已刷新，但结果中没有该税号（当前 ${qsa(document, '.el-table__row').length} 行）`,
       };
     }
-    log(`结果表已出现税号（当前 ${qsa(document, '.el-table__row').length} 行）`);
+    log(`结果中已找到该税号（当前 ${qsa(document, '.el-table__row').length} 行），准备进入`);
 
     const enterBtn = qsa(row, 'button').find((b) => textMatch(b, '进入'));
     if (!enterBtn) return { ok: false, step: 4, error: '结果行中未找到「进入」按钮' };
