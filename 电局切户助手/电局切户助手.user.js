@@ -117,7 +117,7 @@
     logs: [],
   });
 
-  const defaultCfg = () => ({ taxText: '', autoHome: true, queryWaitMs: 2000, pos: null });
+  const defaultCfg = () => ({ taxText: '', autoHome: true, queryWaitMs: 2000, min: false, pos: null });
 
   function getJob() {
     const raw = GM_getValue(KEY_JOB, null);
@@ -288,10 +288,22 @@
   const CSS = `
   #snSwWrap{position:fixed;z-index:2147483000;left:12px;top:12px;font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#222}
   #snSwCard{width:300px;background:#fff;border:1px solid #dfe3e8;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.14);overflow:hidden}
+  #snSwCard.min{width:auto}
   #snSwCard.min .bd{display:none}
   #snSwHead{display:flex;align-items:center;gap:6px;padding:7px 10px;background:#f6f8fb;border-bottom:1px solid #eef0f3;cursor:move;user-select:none}
   #snSwHead .ttl{flex:1;font-weight:600;color:#1f2937}
   #snSwHead button{border:0;background:transparent;cursor:pointer;color:#6b7280;font-size:14px;padding:0 2px}
+  /* 最小化时：左侧「下一家」，右侧齿轮 */
+  #snSwCard.min #snSwHead{background:#fff;border-bottom:0;padding:4px 5px;gap:2px}
+  #snSwCard.min #snSwHead .ttl{display:none}
+  #snSwCard.min #snSwHead .fold{display:none}
+  #snSwCard .miniNext,#snSwCard .gear{display:none}
+  #snSwCard.min .miniNext,#snSwCard.min .gear{display:inline-flex;align-items:center}
+  #snSwCard .miniNext{padding:4px 11px;border:1px solid #1677ff;background:#1677ff;color:#fff;border-radius:13px;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap}
+  #snSwCard .miniNext:hover{background:#0e63e6}
+  #snSwCard .gear{padding:4px 6px;color:#8a93a0;border-radius:50%}
+  #snSwCard .gear:hover{color:#1677ff;background:#eef4ff}
+  #snSwCard .gear svg{display:block}
   #snSwCard .bd{padding:10px}
   #snSwCard .row{display:flex;align-items:center;gap:6px;margin-bottom:8px}
   #snSwCard .row label{width:52px;text-align:right;color:#555;flex:none}
@@ -350,6 +362,8 @@
       logsEl.textContent = lines.length ? lines.join('\n') : '（暂无记录）';
       logsEl.scrollTop = logsEl.scrollHeight;
     }
+    const miniNext = card.querySelector('.miniNext');
+    if (miniNext) miniNext.title = total ? `切下一家（当前 ${cur}/${total}）` : '切下一家';
   }
 
   function buildPanel() {
@@ -358,7 +372,14 @@
     wrap.id = 'snSwWrap';
     wrap.innerHTML = `
       <div id="snSwCard">
-        <div id="snSwHead"><span class="ttl">切户助手</span><button data-act="min" title="收起/展开">–</button></div>
+        <div id="snSwHead">
+          <span class="ttl">切户助手</span>
+          <button class="miniNext" data-act="next" title="切下一家">下一家</button>
+          <button class="gear" data-act="min" title="展开设置" aria-label="设置">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <button class="fold" data-act="min" title="收起">–</button>
+        </div>
         <div class="bd">
           <div style="font-size:12px;color:#666;margin-bottom:5px">税号列表（可从 Excel 整列粘贴）</div>
           <textarea id="snSwTax" placeholder="每行一个，或用中文逗号分隔"></textarea>
@@ -403,6 +424,7 @@
       wrap.style.left = `${cfg.pos.left}px`;
       wrap.style.top = `${cfg.pos.top}px`;
     }
+    if (cfg.min) card.classList.add('min');
 
     card.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-act]');
@@ -410,6 +432,9 @@
       const act = btn.dataset.act;
       if (act === 'min') {
         card.classList.toggle('min');
+        const c = getCfg();
+        c.min = card.classList.contains('min');
+        setCfg(c);
         return;
       }
       if (act === 'next') { onClickNext(); return; }
