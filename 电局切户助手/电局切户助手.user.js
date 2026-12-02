@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         陕西电局 · 切户助手
 // @namespace    local.sn.tax.switch
-// @version      1.0.0
+// @version      1.1.0
 // @description  多税号逐户切换：面板里粘贴税号列表，点一次切一家，切完停下等你点「下一家」
 // @author       local
 // @match        https://etax.shaanxi.chinatax.gov.cn/*
